@@ -19,6 +19,7 @@ interface StudyToolbarProps {
     // Grading
     isSelectionMode: boolean;
     isGrading: boolean;
+    referenceControl?: React.ReactNode;
     aiDisabled?: boolean;
     aiDisabledReason?: string;
     startGrading: () => void;
@@ -57,6 +58,7 @@ export const StudyToolbar: React.FC<StudyToolbarProps> = ({
     viewControls,
     isSelectionMode,
     isGrading,
+    referenceControl,
     aiDisabled = false,
     aiDisabledReason,
     startGrading,
@@ -181,6 +183,7 @@ export const StudyToolbar: React.FC<StudyToolbarProps> = ({
                 />
 
                 {/* Context-specific buttons */}
+                {referenceControl}
                 {onGrade ? (
                     /* Answer panel mode */
                     <>

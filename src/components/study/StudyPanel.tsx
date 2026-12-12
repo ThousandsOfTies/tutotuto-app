@@ -15,14 +15,17 @@ import { useAppTranslation } from '../../i18n'
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DEFAULT_MODEL_ID } from '@home-teacher/common/constants/grading'
-import { GradingResponseResult, getAvailableModels, gradeWork, askQuestion, ModelInfo } from '@home-teacher/common/services/api'
+import { type GradeResponse, GradingResponseResult, getAvailableModels, gradeWork, askQuestion, ModelInfo } from '@home-teacher/common/services/api'
 import GradingResult from './GradingResult'
 import AnswerPanel, { AnswerPanelHandle } from './AnswerPanel'
 import VoiceTextEditor from './VoiceTextEditor'
 import { getAllSNSLinks, SNSLinkRecord, PDFFileRecord, saveGradingHistory, generateGradingHistoryId, saveGradingImage, PDFStudyAnswerState, PDFStudyRegion, PDFStudyMarkerRecord, PDFStudyFollowUp, savePDFStudyMarker, getPDFStudyMarker, getPDFStudyMarkersByPdfId, appendPDFStudyFollowUp, getPDFStudyAsset } from '@home-teacher/common/utils/indexedDB'
 import { DrawingPath } from '@thousands-of-ties/drawing-common'
 import { PDFPane, PDFPaneHandle } from '@home-teacher/common/components/study/PDFPane'
-import { StudyPDFThumbnail } from '@home-teacher/common/components/study/StudyPDFThumbnail'
+import { BookCoverThumbnail } from '../book/BookCoverThumbnail'
+import { ReviewAccess } from './ReviewAccess'
+import { reviewPdf } from '../../book/reviewPdf'
+import type { ReferenceOptions, ReferenceUse } from '../../book/review'
 import { StudyToolbar } from './StudyToolbar'
 
 import { useWheelPanelNavigation } from '@home-teacher/common/hooks/useWheelPanelNavigation'
@@ -52,6 +55,7 @@ interface StudyPanelProps {
   pdfRecord: PDFFileRecord
   pdfId: string
   onBack?: () => void
+  onOpenSettings?: () => void
 }
 
 const SPLIT_RATIO_STORAGE_KEY = 'tutotuto.splitRatio'
@@ -84,7 +88,7 @@ const getGradingCaptureGeometry = (
 type PanelData =
   | { type: 'pdf' }
   | { type: 'answer'; questionImage: string; sourcePageNumbers: number[]; paperOrientation?: PaperOrientation; answerState?: PDFStudyAnswerState; source?: 'grading'; traceId?: string; nodeId?: string }
-  | { type: 'grading'; result: GradingResponseResult; modelName: string | null; responseTime: number | null; sourcePageNumbers: number[]; paperOrientation?: PaperOrientation; traceId?: string; nodeId?: string }
+  | { type: 'grading'; result: GradingResponseResult; references?: ReferenceUse[]; modelName: string | null; responseTime: number | null; sourcePageNumbers: number[]; paperOrientation?: PaperOrientation; traceId?: string; nodeId?: string }
 
 const getResultViewportBounds = (panel: HTMLElement) => {
   const viewport = panel.querySelector<HTMLElement>('.result-content')
@@ -96,7 +100,7 @@ const getResultViewportBounds = (panel: HTMLElement) => {
   return { left, top, right: left + viewport.clientWidth, bottom: top + viewport.clientHeight }
 }
 
-const StudyPanel = ({ pdfRecord, pdfId, onBack }: StudyPanelProps) => {
+const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProps) => {
   const { t, i18n } = useTranslation()
   const { t: appT } = useAppTranslation()
   // Refs
@@ -158,6 +162,12 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack }: StudyPanelProps) => {
   const { rect: selectionRect, activeRef: isSelectingRef } = selection
   const [isGrading, setIsGrading] = useState(false)
   const gradingInFlight = useRef(false)
+  const [referenceOptions, setReferenceOptions] = useState<ReferenceOptions>({
+    enabled: false, allowImages: false, includeLaterPages: false,
+  })
+  const [referenceRequest, setReferenceRequest] = useState<ReferenceUse['type'] | null>(null)
+  const reviewController = useRef<AbortController | null>(null)
+  useEffect(() => () => reviewController.current?.abort(), [pdfId])
 
   // Tool State
   const [penColor, setPenColor] = useState('#FF0000') // Updated to match bottom block default
@@ -219,7 +229,7 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack }: StudyPanelProps) => {
 
   const getPanelLabel = (panel: PanelData): string => {
     switch (panel.type) {
-      case 'pdf': return 'PDF'
+      case 'pdf': return appT('references.pdf')
       case 'answer': return panel.source === 'grading' ? appT('panel.question') : appT('panel.answer')
       case 'grading': return panel.result.pageType === 'follow-up-question' ? appT('panel.questionAnswer') : appT('panel.grading')
     }
@@ -770,9 +780,19 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack }: StudyPanelProps) => {
       if (!await aiUsage.canRequest()) throw new Error(appMessages.errors.aiMonthlyLimit)
       const startTime = Date.now()
       const model = selectedModel !== 'default' ? selectedModel : undefined
-      const response = isFollowUpQuestion && parentPanel.type === 'grading'
-        ? await askQuestion(croppedImageData, parentPanel.result, model, i18n.language)
-        : await gradeWork(croppedImageData, model, i18n.language)
+      const parentResult = isFollowUpQuestion && parentPanel.type === 'grading' ? parentPanel.result : undefined
+      let response: GradeResponse & { references?: ReferenceUse[] }
+      if (referenceOptions.enabled) {
+        if (!pdfDoc) throw new Error(appMessages.errors.pdfOpen)
+        const controller = new AbortController()
+        reviewController.current = controller
+        response = await reviewPdf({ croppedImageData, model, language: i18n.language, parentResult },
+          pdfId, pdfDoc, sourcePageNumbers, referenceOptions, setReferenceRequest, controller.signal)
+      } else {
+        response = parentResult
+          ? await askQuestion(croppedImageData, parentResult, model, i18n.language)
+          : await gradeWork(croppedImageData, model, i18n.language)
+      }
       const endTime = Date.now()
       const clientResponseTimeSeconds = parseFloat(((endTime - startTime) / 1000).toFixed(1))
 
@@ -791,17 +811,20 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack }: StudyPanelProps) => {
         setGradingError(appMessages.errors.aiUsageUnavailable)
       }
 
-      const gradingResult = response.result
+      const { result: gradingResult, references } = response
+      // Keep the page numbers with the saved panel, outside the parent result
+      // sent to a follow-up. Do not store additional PDF images or passages here.
+      const grading = {
+        result: gradingResult,
+        modelName: response.modelName ?? null,
+        responseTime: references ? clientResponseTimeSeconds : response.responseTime ?? clientResponseTimeSeconds,
+        ...(references ? { references } : {}),
+      }
       if (traceId) {
         try {
           await pendingAnswerWritesRef.current.get(traceId)
           const trace = await getPDFStudyMarker(traceId)
           if (!trace) throw new Error(appMessages.errors.rangeMissing)
-          const grading = {
-            result: gradingResult,
-            modelName: response.modelName ?? null,
-            responseTime: response.responseTime ?? clientResponseTimeSeconds,
-          }
           if (nodeId && nodeId !== traceId && !trace.followUps?.some(item => item.id === nodeId)) {
             throw new Error(appMessages.errors.questionMissing)
           }
@@ -818,9 +841,7 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack }: StudyPanelProps) => {
         type: 'grading',
         sourcePageNumbers,
         paperOrientation: answerPanel?.type === 'answer' ? answerPanel.paperOrientation : undefined,
-        result: gradingResult,
-        modelName: response.modelName ?? null,
-        responseTime: response.responseTime ?? clientResponseTimeSeconds,
+        ...grading,
         traceId,
         nodeId,
       })
@@ -850,9 +871,12 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack }: StudyPanelProps) => {
       }
 
     } catch (e) {
+      if (reviewController.current?.signal.aborted) return
       console.error(e)
       setGradingError(e instanceof Error ? e.message : String(e))
     } finally {
+      reviewController.current = null
+      setReferenceRequest(null)
       gradingInFlight.current = false
       setIsGrading(false)
       void aiUsage.refresh()
@@ -1040,10 +1064,8 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack }: StudyPanelProps) => {
   const activeGradingHasBranches = activePanel?.type === 'grading' &&
     (studyTraces.find(item => item.id === activePanel.traceId)?.followUps ?? [])
       .filter(item => item.parentId === (activePanel.nodeId ?? activePanel.traceId)).length > 1
-  const visibleBreadcrumbPanels = panelStack.slice(
-    0,
-    activePanel?.type === 'pdf' || activeGradingHasBranches ? activePanelIndex + 1 : undefined,
-  )
+  // Checking another page must not hide the route back to the live answer sheet.
+  const visibleBreadcrumbPanels = activeGradingHasBranches ? panelStack.slice(0, activePanelIndex + 1) : panelStack
 
   const renderGradingStudyMarkers = (panel: Extract<PanelData, { type: 'grading' }>, viewportRef: React.RefObject<HTMLDivElement>) => {
     if (!panel.traceId) return null
@@ -1499,13 +1521,23 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack }: StudyPanelProps) => {
             toggleActiveTab,
           }}
           breadcrumbs={visibleBreadcrumbPanels.map((panel, i) => ({
-            label: getPanelLabel(panel),
-            content: panel.type === 'pdf' ? <StudyPDFThumbnail record={pdfRecord} /> : undefined,
-            onClick: () => navigateToPanel(i),
+            label: activePanel?.type === 'pdf' && panel.type === 'answer'
+              ? appT(panel.source === 'grading' ? 'references.returnQuestion' : 'references.returnAnswer')
+              : getPanelLabel(panel),
+            content: panel.type === 'pdf' ? <>
+              <BookCoverThumbnail record={pdfRecord} size="toolbar" />
+              {activePanelIndex > 0 && <span>{appT(isOnAnswerPanel ? 'references.view' : 'references.viewPdf')}</span>}
+            </> : undefined,
+            onClick: () => { if (!isGrading && !traceUndo.busy) navigateToPanel(i) },
             isCurrent: i === activePanelIndex
           }))}
           isSelectionMode={isSelectionMode || isGradingCaptureMode}
           isGrading={isGrading}
+          referenceControl={(activePanel?.type === 'pdf' || isOnAnswerPanel) &&
+            <ReviewAccess options={referenceOptions} onChange={setReferenceOptions}
+              currentPage={isOnAnswerPanel ? Math.max(...activePanel.sourcePageNumbers) : undefined}
+              onOpenSettings={panelStack.length === 1 ? onOpenSettings : undefined}
+              disabled={isGrading || !pdfDoc} />}
           aiDisabled={aiUsage.disabled}
           aiDisabledReason={aiUsage.unavailable ? appT('errors.aiUsageUnavailable') : aiUsage.usage?.remaining === 0 ? appT('errors.aiMonthlyLimit') : appT('usage.loading')}
           startGrading={startGrading}
@@ -1534,7 +1566,8 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack }: StudyPanelProps) => {
           <span>{aiUsage.unavailable ? appT('errors.aiUsageUnavailable') : aiUsage.usage
             ? appT('usage.remaining', { remaining: aiUsage.usage.remaining, limit: aiUsage.usage.limit })
             : appT('usage.loading')}</span>
-          <span>{aiUsage.usage?.remaining === 0 ? appT('errors.aiMonthlyLimit') : appT('usage.cleanup')}</span>
+          <span>{referenceRequest ? appT(`references.${referenceRequest}`) :
+            aiUsage.usage?.remaining === 0 ? appT('errors.aiMonthlyLimit') : appT('usage.cleanup')}</span>
         </div>
 
         <div ref={panelNavigationRef} style={{ flex: 1, overflow: 'hidden', position: 'relative' }}>
@@ -1588,6 +1621,13 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack }: StudyPanelProps) => {
                 >
                   <GradingResult
                     result={panel.result}
+                    references={panel.references}
+                    onOpenPage={page => {
+                      if (isGrading || traceUndo.busy) return
+                      if (activeTab === 'A') handlePageAChange(page)
+                      else handlePageBChange(page)
+                      navigateToPanel(0)
+                    }}
                     snsLinks={snsLinks}
                     timeLimitMinutes={snsTimeLimit}
                     modelName={panel.modelName}

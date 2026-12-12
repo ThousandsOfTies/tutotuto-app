@@ -1,0 +1,53 @@
+.study-toolbar .review-access-toggle {
+  gap: 6px;
+  color: #34443b;
+  font-weight: 600;
+}
+
+.study-toolbar .review-access-toggle[aria-pressed="true"] {
+  color: #186042;
+  background: #e3f5eb;
+  border-color: #6ca488;
+}
+
+.review-access {
+  width: min(440px, calc(100vw - 32px));
+  box-sizing: border-box;
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 22px;
+  color: #213a2f;
+  background: white;
+  border: 1px solid #d2ded7;
+  border-radius: 16px;
+  box-shadow: 0 16px 48px #14332730;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.review-access::backdrop { background: #10251c52; }
+.review-access h2 { margin: 0; font-size: 19px; }
+.review-access p { color: #55645c; margin: 6px 0 14px; font-size: 13px; }
+.review-access fieldset { margin: 0; padding: 0 0 0 24px; border: 0; min-width: 0; }
+.review-access fieldset:disabled { opacity: .58; }
+.review-access label { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0 0; font-weight: 600; cursor: pointer; }
+.review-access input { width: 17px; height: 17px; flex: none; margin: 2px 0; accent-color: #267852; }
+.review-access footer { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.review-access footer button { height: auto; min-height: 36px; color: #245d43; }
+.review-access footer button:last-child { margin-left: auto; background: #287552; color: white; border: 0; flex: none; padding: 0 16px; }
+.review-sources { margin-top: 16px; font-size: 15px; }
+.review-sources div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.review-sources button {
+  background: #eef8f1;
+  color: #225a41;
+  border: 1px solid #aacaba;
+  border-radius: 8px;
+  min-width: 34px;
+  padding: 7px;
+  cursor: pointer;
+  font: inherit;
+}
+
+@media (max-width: 960px) {
+  .review-access-toggle span { display: none; }
+}

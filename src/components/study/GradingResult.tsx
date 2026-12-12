@@ -1,4 +1,6 @@
 import { useAppTranslation } from '../../i18n'
+import { ReviewSources } from './ReviewAccess'
+import type { ReferenceUse } from '../../book/review'
 import { useTranslation } from 'react-i18next'
 import { lazy, Suspense, useRef, type ReactNode, type RefObject } from 'react'
 import { GradingResponseResult } from '@home-teacher/common/services/api'
@@ -9,6 +11,8 @@ import './GradingResult.css'
 const QuestionAnswer = lazy(() => import('./QuestionAnswer'))
 
 interface GradingResultProps {
+  references?: ReferenceUse[]
+  onOpenPage: (page: number) => void
   result: GradingResponseResult | null
   snsLinks?: SNSLinkRecord[]
   timeLimitMinutes?: number
@@ -18,7 +22,8 @@ interface GradingResultProps {
   studyMarkers?: ReactNode | ((viewportRef: RefObject<HTMLDivElement>) => ReactNode)
 }
 
-const GradingResult = ({ result, snsLinks = [], timeLimitMinutes = 30, modelName, responseTime, pdfId, studyMarkers }: GradingResultProps) => {
+const GradingResult = ({ result, snsLinks = [], timeLimitMinutes = 30, modelName, responseTime, pdfId, studyMarkers,
+  references, onOpenPage }: GradingResultProps) => {
   const viewportRef = useRef<HTMLDivElement>(null)
   const { t } = useTranslation()
   const { t: appT } = useAppTranslation()
@@ -137,6 +142,7 @@ const GradingResult = ({ result, snsLinks = [], timeLimitMinutes = 30, modelName
           )}
           {typeof studyMarkers === 'function' ? studyMarkers(viewportRef) : studyMarkers}
         </div>
+        {references && <ReviewSources references={references} onOpenPage={onOpenPage} />}
       </div>
 
       <div className="model-info-footer">

@@ -4,12 +4,31 @@ import { useRegisterSW } from 'virtual:pwa-register/react'
 import AdminPanel from '@home-teacher/common/components/admin/AdminPanel'
 import StudyPanel from './components/study/StudyPanel'
 import PDFEditorPanel from '@home-teacher/common/components/admin/PDFEditorLoader'
-import { PDFFileRecord } from '@home-teacher/common/utils/indexedDB'
+import { DB_NAME, getAllPDFRecords, type PDFFileRecord } from '@home-teacher/common/utils/indexedDB'
 import { useAppInitializer } from '@home-teacher/common/hooks/useAppInitializer'
 import { ensureStarterMaterial, getStarterMaterialSetup, saveStarterLanguage, type StarterLanguage } from './services/starterMaterial'
 import { StarterLanguageChoice } from './components/setup/StarterLanguageChoice'
+import { BookCoverThumbnail } from './components/book/BookCoverThumbnail'
+import { BookIndexSettings } from './components/book/BookIndexSettings'
+import { observeLibraryReset, removeDeletedBookIndexes } from './book/bookStorage'
 
-type AppView = 'admin' | 'viewer' | 'editor'
+type AppView = 'admin' | 'viewer' | 'editor' | 'index'
+
+// The shared library owns the PDF list. Check actual stored IDs after a row
+// disappears, coalescing navigation and list refreshes into a single check.
+let cleanupTimer: number | undefined
+function scheduleIndexCleanup() {
+  window.clearTimeout(cleanupTimer)
+  cleanupTimer = window.setTimeout(() => {
+    void removeDeletedBookIndexes(async () => new Set((await getAllPDFRecords()).map(pdf => pdf.id)))
+      .catch(error => console.warn('Could not clean up removed PDF indexes', error))
+  }, 0)
+}
+
+function LibraryCover({ record }: { record: PDFFileRecord }) {
+  useEffect(() => scheduleIndexCleanup, [])
+  return <BookCoverThumbnail record={record} />
+}
 
 function App() {
   const { t: appT, i18n } = useAppTranslation()
@@ -21,6 +40,12 @@ function App() {
 
   // Initialization Hook
   const { isInitialized, initialView, initialPDF, settingsVersion } = useAppInitializer()
+
+  useEffect(() => {
+    if (!starterMaterialReady || currentView !== 'admin') return
+    scheduleIndexCleanup()
+    return observeLibraryReset(DB_NAME, scheduleIndexCleanup)
+  }, [currentView, starterMaterialReady])
 
   useEffect(() => {
     if (!isInitialized) return
@@ -188,6 +213,8 @@ function App() {
           hasUpdate={needRefresh || manualUpdate}
           onUpdate={handleUpdate}
           studyTabLabel={appT('app.studyTab')}
+          checkPDFTextOnImport
+          renderPDFThumbnail={record => <LibraryCover record={record} />}
         />
       ) : currentView === 'viewer' && selectedPDF ? (
         <StudyPanel
@@ -195,13 +222,17 @@ function App() {
           pdfRecord={selectedPDF}
           pdfId={selectedPDF.id}
           onBack={handleBackToAdmin}
+          onOpenSettings={() => setCurrentView('index')}
         />
-      ) : currentView === 'editor' && selectedPDF ? (
+      ) : (currentView === 'editor' || currentView === 'index') && selectedPDF ? (
         <PDFEditorPanel
           key={`editor-${settingsVersion}-${selectedPDF.id}`}
           pdfRecord={selectedPDF}
           pdfId={selectedPDF.id}
           onBack={handleBackToAdmin}
+          renderAdditionalSettings={({ pdfDoc }) => (
+            <BookIndexSettings record={selectedPDF} pdfDoc={pdfDoc} initiallyOpen={currentView === 'index'} />
+          )}
         />
       ) : (
         <div>{appT('app.noPDF')}</div>

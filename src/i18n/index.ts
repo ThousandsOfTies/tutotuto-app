@@ -7,6 +7,13 @@ import en from './locales/en.json'
 export const i18nReady = commonI18nReady.then(() => {
   i18n.addResourceBundle('ja', 'tutotuto', ja)
   i18n.addResourceBundle('en', 'tutotuto', en)
+  // These dialogs are shared, but which PDF data is sent depends on the app.
+  for (const [language, { dataUse }] of Object.entries({ ja, en })) {
+    i18n.addResourceBundle(language, 'translation', { legal: {
+      contact: { storageAnswer: dataUse.storageAnswer },
+      privacy: { localData: dataUse.localData, aiDescription: dataUse.aiDescription },
+    } }, true, true)
+  }
 })
 
 export function useAppTranslation() {

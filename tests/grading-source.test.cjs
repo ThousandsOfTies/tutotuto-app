@@ -37,6 +37,7 @@ function handler(name, adapters, componentAst = ast) {
         setTool() {}, studyToolForPanel,
         traceUndo: { busy: false }, deletedStudyNodeIdsRef: { current: new Set() }, handledTracePointerRef: { current: false },
         gradingInFlight: { current: false }, aiUsage: { canRequest: async () => true, record: async () => true, refresh: async () => {} },
+        referenceOptions: { enabled: false }, reviewController: { current: null }, setReferenceRequest() {}, AbortController,
         drawStationaryStroke, resizeCanvasForDisplay, getCanvasLogicalSize,
         ...studySelectionAdapters(adapters), ...adapters,
     });
@@ -733,6 +734,48 @@ test('grading and follow-ups count only successful responses, and retain answers
         assert.equal(panels.length, 2);
         assert.ok(errors.includes(require('../src/i18n/locales/ja.json').errors.aiUsageUnavailable));
     }
+});
+
+test('viewing the PDF keeps the path back to the active answer, grading and question', () => {
+    const panelStack = [{ type: 'pdf' }, { type: 'answer' }, { type: 'grading' }, { type: 'answer', source: 'grading' }];
+    const visible = (activePanelIndex, activeGradingHasBranches) =>
+        handler('visibleBreadcrumbPanels', { panelStack, activePanelIndex, activeGradingHasBranches });
+    assert.deepEqual(visible(0, false), panelStack);
+    assert.deepEqual(visible(2, true), panelStack.slice(0, 3));
+});
+
+test('PDF access keeps original pages for grading and questions, and records one use per completed answer', async () => {
+    const referenceOptions = { enabled: true, includeLaterPages: false, allowImages: true };
+    const references = [{ type: 'read_book_pages', pages: [4] }, { type: 'read_page_image', pages: [4] }];
+    const pdfDoc = { numPages: 30 };
+    const panels = [], requests = [], errors = [];
+    let usage = 0;
+    for (const followUp of [false, true]) {
+        const run = handler('confirmAndGrade', {
+            setIsGrading() {}, setGradingError: value => { if (value) errors.push(value); },
+            aiUsage: { canRequest: async () => true, record: async () => usage++, refresh: async () => {} },
+            panelStack: followUp ? [panels[0], { type: 'answer', source: 'grading' }] : [{ type: 'answer' }],
+            activePanelIndex: followUp ? 1 : 0,
+            compressImageDataUrl: async value => value,
+            Image: class { width = 100; height = 100; set src(_) { queueMicrotask(() => this.onload()); } },
+            pdfId: 'book', pdfDoc, referenceOptions, pageA: 20, pageB: 21,
+            selectedModel: 'default', i18n: { language: 'ja' },
+            reviewPdf: async (request, id, doc, pages, options, notify) => {
+                requests.push({ parent: request.parentResult, id, doc, pages, options });
+                for (const item of references) notify(item.type);
+                return { success: true, result: { problems: [], overallComment: 'Explanation' }, references };
+            },
+            pushPanel: value => panels.push(value), console,
+        });
+        await run('image', [5, 6]);
+    }
+    assert.deepEqual(errors, []);
+    assert.equal(usage, 2);
+    assert.deepEqual(requests, [undefined, panels[0].result].map(parent => ({
+        parent, id: 'book', doc: pdfDoc, pages: [5, 6], options: referenceOptions,
+    })));
+    assert.deepEqual(panels.map(panel => panel.references), [references, references]);
+    assert.equal(requests[1].parent.references, undefined);
 });
 
 test('a graded PDF mark opens the saved answer sheet with its grading result in breadcrumbs', async () => {

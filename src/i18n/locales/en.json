@@ -52,6 +52,58 @@
       "tryOne": "Get AI feedback on your answer, then try another problem the same way."
     }
   },
+  "book": {
+    "title": "Text index",
+    "description": "The AI uses the embedded text of this PDF to create a search index. The text and index are stored on this device.",
+    "create": "Create index",
+    "resume": "Resume indexing",
+    "stop": "Stop",
+    "leavingStops": "Leaving this screen pauses indexing. You can resume it later.",
+    "reading": "Checking text ({{done}} / {{total}} pages)",
+    "embedding": "Building index ({{done}} / {{total}} passages)",
+    "noTextHint": "Images are not transcribed. To search the text, import a PDF with selectable text.",
+    "loading": "Checking status",
+    "unknown": "Text availability unknown",
+    "empty": "No embedded text",
+    "none": "Not indexed",
+    "partial": "Partially indexed",
+    "complete": "Indexed",
+    "failed": "Indexing failed. You can resume from the last saved step.",
+    "unavailable": "Could not load the index. Reopen PDF settings to try again.",
+    "status": "Text index ({{state}})"
+  },
+  "references": {
+    "button": "PDF access",
+    "title": "What the teacher can see",
+    "summary": "If the submission leaves out part of the problem or its conditions, the teacher can check elsewhere in the same PDF. Access ends when you close this PDF.",
+    "text": "Allow text outside the submission for grading and follow-ups",
+    "scope": "Up to the last page of your selection (page {{page}}).",
+    "beforeSelection": "Up to the last page of the selected problem.",
+    "allPages": "All pages of this PDF are available.",
+    "searchHint": "Create an index to search across pages.",
+    "images": "Allow page images for diagrams and tables",
+    "imageInfo": "If the text is insufficient, the requested full page is sent as an image. Notes and answers added in the app are excluded.",
+    "later": "Also allow pages after the problem",
+    "openSettings": "Open index settings",
+    "done": "Close",
+    "search_book": "Searching for the relevant problem text…",
+    "read_book_pages": "Reading the requested pages…",
+    "read_page_image": "Checking diagrams and tables…",
+    "textPages": "Text sent",
+    "imagePages": "Images sent",
+    "empty": "No additional material was available.",
+    "openPage": "Open page {{page}} of the PDF",
+    "view": "View problem",
+    "viewPdf": "Back to PDF",
+    "pdf": "Worksheet PDF",
+    "returnAnswer": "Back to answer",
+    "returnQuestion": "Back to question"
+  },
+  "dataUse": {
+    "storageAnswer": "Your browser stores materials, notes, grading and question history, and text indexes on this device. See the privacy policy for details about AI requests.",
+    "localData": "Materials, annotations, grading and question history, and text indexes are saved in IndexedDB on your device.",
+    "aiDescription": "The Google Gemini API receives cover thumbnails for subject detection, submitted images for grading, and question images with the preceding response for follow-ups. Creating an index sends PDF text. Enabling PDF access also sends search queries and requested passages. Additional page images and pages beyond the problem each require your permission."
+  },
   "panel": {
     "pdfLoading": "Loading PDF…",
     "pdfFailed": "Could not load the PDF",
@@ -81,6 +133,7 @@
     "grade": "Grade answers"
   },
   "errors": {
+    "invalidContext": "PDF access could not continue. Please try again or turn off PDF access.",
     "questionMissing": "The follow-up question was not found",
     "pdfOpen": "Could not open the PDF",
     "pdfRender": "Could not render the PDF",

@@ -1,0 +1,94 @@
+.tuto-book-cover {
+  display: inline-flex;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+.tuto-book-cover.list .study-pdf-thumbnail {
+  width: 64px;
+  height: 64px;
+  flex-basis: 64px;
+}
+
+.tuto-book-cover.list .study-pdf-thumbnail-image > img {
+  max-width: 64px;
+  max-height: 64px;
+}
+
+.tuto-index-dot {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #e3e8ec;
+  border: 1px solid #94a3b8;
+  box-shadow: 0 0 0 2px #fff;
+  vertical-align: middle;
+}
+
+.tuto-book-cover .tuto-index-dot {
+  position: absolute;
+  right: -4px;
+  top: -4px;
+}
+
+.tuto-book-cover.toolbar .tuto-index-dot {
+  width: 11px;
+  height: 11px;
+  top: -2px;
+}
+
+.tuto-index-dot[data-state="partial"] { background: #fff0a8; border-color: #ad8113; }
+.tuto-index-dot[data-state="complete"] { background: #a5e8bb; border-color: #36845b; }
+.tuto-index-dot[data-state="failed"],
+.tuto-index-dot[data-state="unavailable"] { background: #fecaca; border-color: #c23535; }
+.tuto-index-dot[data-state="empty"],
+.tuto-index-dot[data-state="unknown"],
+.tuto-index-dot[data-state="loading"] { opacity: 0; }
+
+.tuto-book-settings {
+  background: #fafcfe;
+  color: #243746;
+  border-bottom: 1px solid #cdd8e1;
+  font-size: 14px;
+  line-height: 1.5;
+  max-height: 42vh;
+  overflow-y: auto;
+  flex-shrink: 0;
+}
+
+.tuto-book-settings summary {
+  padding: 10px 16px;
+  cursor: pointer;
+}
+
+.tuto-book-settings summary strong {
+  margin: 0 12px 0 8px;
+}
+
+.tuto-index-body {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 0 16px 12px;
+}
+
+.tuto-index-body p {
+  flex: 1 1 22rem;
+}
+
+.tuto-index-body [role="alert"] { color: #a12323; }
+.tuto-index-body progress { accent-color: #2170af; }
+.tuto-index-body button {
+  color: #fff;
+  background: #23689b;
+  padding: 8px 16px;
+  border: none;
+  border-radius: 7px;
+  cursor: pointer;
+  font: inherit;
+}
+.tuto-index-body button:hover { background: #164c76; }
+.tuto-index-body button:disabled { opacity: 0.55; cursor: default; }
