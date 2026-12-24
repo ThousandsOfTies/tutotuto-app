@@ -1,10 +1,10 @@
-import { useStudyPageView } from '@home-teacher/common/hooks/useStudyPageView'
+import { useStudyWorkspace } from '@home-teacher/common/hooks/useStudyWorkspace'
+import { StudySplitDivider } from '@home-teacher/common/components/study/StudySplitDivider'
 import { StudyCanvasControls } from '@home-teacher/common/components/study/StudyCanvasControls'
 import { useRectangleSelection } from '@home-teacher/common/hooks/useRectangleSelection'
 import { captureStudyPDFSelection } from '@home-teacher/common/utils/studySelection'
 import { useStudyToolMode, studyToolForPanel } from '@home-teacher/common/hooks/useStudyToolMode'
 import { useStudyPDFPages } from '@home-teacher/common/hooks/useStudyPDFPages'
-import { useStudySplitResize } from '@home-teacher/common/hooks/useStudySplitResize'
 import { useStudyTextAnnotations, useStudyDrawingState } from '@home-teacher/common/hooks/useStudyPageAnnotations'
 import { useStudyPanelStack } from '@home-teacher/common/hooks/useStudyPanelStack'
 import { useStudyOverlayTouch } from '@home-teacher/common/hooks/useStudyOverlayTouch'
@@ -18,8 +18,8 @@ import { DEFAULT_MODEL_ID } from '@home-teacher/common/constants/grading'
 import { type GradeResponse, GradingResponseResult, getAvailableModels, gradeWork, askQuestion, ModelInfo } from '@home-teacher/common/services/api'
 import GradingResult from './GradingResult'
 import AnswerPanel, { AnswerPanelHandle } from './AnswerPanel'
-import { AnswerWorkspace, PDFReference } from './AnswerWorkspace'
-import { answerViewControls, captureAnswerReference, type AnswerLayout, type AnswerReference, type StudyTrace } from './answerView'
+import { AnswerWorkspace, PDFReference } from '@home-teacher/common/components/study/AnswerWorkspace'
+import { answerViewControls, captureAnswerReference, type AnswerLayout, type AnswerReference } from '@home-teacher/common/utils/answerView'
 import VoiceTextEditor from './VoiceTextEditor'
 import { getAllSNSLinks, SNSLinkRecord, PDFFileRecord, saveGradingHistory, generateGradingHistoryId, saveGradingImage, PDFStudyAnswerState, PDFStudyRegion, PDFStudyMarkerRecord, PDFStudyFollowUp, savePDFStudyMarker, getPDFStudyMarker, getPDFStudyMarkersByPdfId, appendPDFStudyFollowUp, getPDFStudyAsset } from '@home-teacher/common/utils/indexedDB'
 import { DrawingPath } from '@thousands-of-ties/drawing-common'
@@ -53,6 +53,8 @@ export interface TextAnnotation {
   direction: TextDirection
 }
 
+type StudyTrace = PDFStudyMarkerRecord & { answerReference?: AnswerReference }
+
 interface StudyPanelProps {
   pdfRecord: PDFFileRecord
   pdfId: string
@@ -60,7 +62,6 @@ interface StudyPanelProps {
   onOpenSettings?: () => void
 }
 
-const SPLIT_RATIO_STORAGE_KEY = 'tutotuto.splitRatio'
 
 type PaperOrientation = 'portrait' | 'landscape'
 
@@ -136,20 +137,16 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
   const { rect: gradingCaptureRect, activeRef: isGradingCapturingRef } = gradingSelection
   const { setTool, isDrawingMode, isEraserMode, isTextMode, isSelectionMode, isGradingCaptureMode } = useStudyToolMode('select-pdf')
 
-  // Split Ratio
-  const { splitRatio, isResizing, handleResizeStart } = useStudySplitResize(SPLIT_RATIO_STORAGE_KEY,
-    () => splitContainerRef.current)
-
   const splitContainerRef = useRef<HTMLDivElement>(null)
 
   // Page State
   const { pageA, pageB, swapPages, pdfDoc, isLoading, pdfError,
     handlePageAChange, handlePageBChange, setRetryCount } = useStudyPDFPages(pdfRecord, pdfId)
 
-  const { isSplitView, activeTab, toggleActiveTab, toggleSplitView } = useStudyPageView({
-    initialView: { mode: 'single', activeTab: 'B' },
-    splitActiveTab: 'B',
-    onSwapPanes: swapPages,
+  const { isSplitView, activeTab, toggleActiveTab, toggleSplitView,
+    paneStyle, getTargetPane, isResizing, handleResizeStart } = useStudyWorkspace({
+    mode: 'study', swapPages,
+    getContainer: () => splitContainerRef.current,
   })
 
   // Grading State (Additional)
@@ -511,22 +508,6 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
   }
 
   /* 共通: オーバーレイでピンチズームを直接処理 */
-
-  // タッチ位置からターゲットペインを判定
-  const getTargetPane = (touchX: number): 'A' | 'B' => {
-    // 非スプリットビューでは現在表示中のタブが対象
-    if (!isSplitView) return activeTab
-
-    // スプリットコンテナ内でのX位置を確認
-    const splitContainer = splitContainerRef.current
-    if (!splitContainer) return activeTab
-
-    const containerRect = splitContainer.getBoundingClientRect()
-    const relativeX = touchX - containerRect.left
-    const splitPoint = containerRect.width * splitRatio
-
-    return relativeX < splitPoint ? 'A' : 'B'
-  }
 
   const getTargetPaneRef = (pane: 'A' | 'B') => {
     return pane === 'A' ? paneARef : paneBRef
@@ -1269,7 +1250,7 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
     // Keep the reference free of capture handlers, branch markers and SNS actions.
     const parent = panelStack[index - 1]
     const reference = panel.source === 'pdf'
-      ? <PDFReference reference={panel.reference} visible={panel.layout !== 'B'} pdfRecord={pdfRecord} pdfDoc={pdfDoc}
+      ? <PDFReference reference={panel.reference} visible={index === activePanelIndex && panel.layout !== 'B'} pdfRecord={pdfRecord} pdfDoc={pdfDoc}
           drawingPaths={drawingPaths} isCtrlPressed={isCtrlPressed} />
       : parent?.type === 'grading' && (
           <GradingResult result={parent.result} references={parent.references}
@@ -1277,7 +1258,7 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
             onOpenPage={openReferencePage} focusRegion={panel.region} />
         )
     return (
-      <AnswerWorkspace key={panel.nodeId ?? panel.traceId} layout={panel.layout} reference={reference}>
+      <AnswerWorkspace mode="study" key={panel.nodeId ?? panel.traceId} layout={panel.layout} reference={reference}>
         {sheet}
         {index === activePanelIndex && canvasControls}
       </AnswerWorkspace>
@@ -1407,11 +1388,7 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
           <PDFPane
             className="pane-a"
             ref={paneARef}
-            style={{
-              flex: isSplitView ? `0 0 ${Math.round(splitRatio * 100)}%` : '1 1 auto',
-              height: '100%',
-              overflow: 'hidden'
-            }}
+            style={paneStyle('A')}
             pdfRecord={pdfRecord}
             pdfDoc={pdfDoc}
             pageNum={pageA}
@@ -1438,34 +1415,14 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
           />
         )}
 
-        {/* リサイズハンドル */}
-        {isSplitView && (
-          <div
-            onMouseDown={handleResizeStart}
-            onTouchStart={handleResizeStart}
-            style={{
-              width: '6px',
-              height: '100%',
-              backgroundColor: isResizing ? '#3498db' : '#ccc',
-              cursor: 'col-resize',
-              flexShrink: 0,
-              transition: 'background-color 0.2s',
-              zIndex: 10000,
-              position: 'relative'
-            }}
-          />
-        )}
+        {isSplitView && <StudySplitDivider isResizing={isResizing} onResizeStart={handleResizeStart} />}
 
         {/* ペインB (解答/解説) */}
         {(isSplitView || activeTab === 'B') && (
           <PDFPane
             className="pane-b"
             ref={paneBRef}
-            style={{
-              flex: isSplitView ? `0 0 ${Math.round((1 - splitRatio) * 100)}%` : '1 1 auto',
-              height: '100%',
-              overflow: 'hidden'
-            }}
+            style={paneStyle('B')}
             pdfRecord={pdfRecord}
             pdfDoc={pdfDoc}
             pageNum={pageB}

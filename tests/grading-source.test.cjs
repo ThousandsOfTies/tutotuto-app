@@ -14,7 +14,7 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname,
 const { studyToolForPanel } = toolModeExports;
 const answerView = {};
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname,
-    '../src/components/study/answerView.ts'), 'utf8'), {
+    '../../home-teacher-common/src/utils/answerView.ts'), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText, { exports: answerView });
 

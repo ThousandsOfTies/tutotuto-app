@@ -1,3 +1,4 @@
+import { useAnswerResize } from '@home-teacher/common/hooks/useAnswerResize'
 import { useAnswerViewport } from '@home-teacher/common/hooks/useAnswerViewport'
 import { viewportCursorPosition, touchPair, useStrokeInput, drawStationaryStroke, resizeCanvasForDisplay, getCanvasLogicalSize } from '@thousands-of-ties/drawing-common'
 import { useRef, useState, useEffect, forwardRef, useImperativeHandle } from 'react'
@@ -127,6 +128,7 @@ const AnswerPanel = forwardRef<AnswerPanelHandle, AnswerPanelProps>(({
   const containerRef = useRef<HTMLDivElement>(null)
   const { zoom, panOffset, restoreViewport, isPanning, isCtrlPressed, getViewport, applyPinch,
     startPanning, doPanning, stopPanning } = useAnswerViewport(containerRef)
+  useAnswerResize(containerRef, bgCanvasRef, { getViewport, restoreViewport }, questionLayoutRef, SIDE_MARGIN)
 
   const [isPinching, setIsPinching] = useState(false)
   const gestureRef = useRef<{ startZoom: number; startPan: { x: number; y: number }; startDist: number; startCenter: { x: number; y: number } } | null>(null)
@@ -135,36 +137,6 @@ const AnswerPanel = forwardRef<AnswerPanelHandle, AnswerPanelProps>(({
   useEffect(() => {
     onCanUndoChange?.(canUndo)
   }, [canUndo, onCanUndoChange])
-
-  // Keep the question in view when the answer sheet shares the screen.
-  // Only change the viewport; the canvas, submitted image and strokes keep their coordinates.
-  useEffect(() => {
-    const container = containerRef.current
-    if (!container) return
-    let previousWidth = 0
-    const observer = new ResizeObserver(([entry]) => {
-      const width = entry.contentRect.width
-      if (!width) return
-      const previous = previousWidth
-      previousWidth = width
-      const question = questionLayoutRef.current
-      const canvas = bgCanvasRef.current
-      if (!previous || width === previous || !question || !canvas) return
-      const paperWidth = getCanvasLogicalSize(canvas).width
-      const fitWidth = Math.min(paperWidth, question.width + 2 * SIDE_MARGIN)
-      const { zoom, panOffset } = getViewport()
-      const scale = Math.min(width, fitWidth) / Math.min(previous, fitWidth)
-      // Auto margins center the unscaled sheet whenever it fits.
-      const oldCenter = Math.min(previous, paperWidth) / 2
-      const newCenter = Math.min(width, paperWidth) / 2
-      restoreViewport({
-        zoom: zoom * scale,
-        panOffset: { x: newCenter - (oldCenter - panOffset.x) * scale, y: panOffset.y * scale },
-      })
-    })
-    observer.observe(container)
-    return () => observer.disconnect()
-  }, [getViewport, restoreViewport])
 
   // Match the source PDF page orientation while keeping the capture centered above the writing space.
   const initCanvas = (img: HTMLImageElement) => {
