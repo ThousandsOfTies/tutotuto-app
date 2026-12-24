@@ -136,6 +136,36 @@ const AnswerPanel = forwardRef<AnswerPanelHandle, AnswerPanelProps>(({
     onCanUndoChange?.(canUndo)
   }, [canUndo, onCanUndoChange])
 
+  // Keep the question in view when the answer sheet shares the screen.
+  // Only change the viewport; the canvas, submitted image and strokes keep their coordinates.
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+    let previousWidth = 0
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width
+      if (!width) return
+      const previous = previousWidth
+      previousWidth = width
+      const question = questionLayoutRef.current
+      const canvas = bgCanvasRef.current
+      if (!previous || width === previous || !question || !canvas) return
+      const paperWidth = getCanvasLogicalSize(canvas).width
+      const fitWidth = Math.min(paperWidth, question.width + 2 * SIDE_MARGIN)
+      const { zoom, panOffset } = getViewport()
+      const scale = Math.min(width, fitWidth) / Math.min(previous, fitWidth)
+      // Auto margins center the unscaled sheet whenever it fits.
+      const oldCenter = Math.min(previous, paperWidth) / 2
+      const newCenter = Math.min(width, paperWidth) / 2
+      restoreViewport({
+        zoom: zoom * scale,
+        panOffset: { x: newCenter - (oldCenter - panOffset.x) * scale, y: panOffset.y * scale },
+      })
+    })
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [getViewport, restoreViewport])
+
   // Match the source PDF page orientation while keeping the capture centered above the writing space.
   const initCanvas = (img: HTMLImageElement) => {
     const bgCanvas = bgCanvasRef.current

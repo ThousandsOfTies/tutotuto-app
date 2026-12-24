@@ -18,6 +18,8 @@ import { DEFAULT_MODEL_ID } from '@home-teacher/common/constants/grading'
 import { type GradeResponse, GradingResponseResult, getAvailableModels, gradeWork, askQuestion, ModelInfo } from '@home-teacher/common/services/api'
 import GradingResult from './GradingResult'
 import AnswerPanel, { AnswerPanelHandle } from './AnswerPanel'
+import { AnswerWorkspace } from './AnswerWorkspace'
+import { answerViewControls, captureAnswerReference, type AnswerLayout, type AnswerReference, type StudyTrace } from './answerView'
 import VoiceTextEditor from './VoiceTextEditor'
 import { getAllSNSLinks, SNSLinkRecord, PDFFileRecord, saveGradingHistory, generateGradingHistoryId, saveGradingImage, PDFStudyAnswerState, PDFStudyRegion, PDFStudyMarkerRecord, PDFStudyFollowUp, savePDFStudyMarker, getPDFStudyMarker, getPDFStudyMarkersByPdfId, appendPDFStudyFollowUp, getPDFStudyAsset } from '@home-teacher/common/utils/indexedDB'
 import { DrawingPath } from '@thousands-of-ties/drawing-common'
@@ -87,7 +89,7 @@ const getGradingCaptureGeometry = (
 
 type PanelData =
   | { type: 'pdf' }
-  | { type: 'answer'; questionImage: string; sourcePageNumbers: number[]; paperOrientation?: PaperOrientation; answerState?: PDFStudyAnswerState; source?: 'grading'; traceId?: string; nodeId?: string }
+  | { type: 'answer'; questionImage: string; sourcePageNumbers: number[]; paperOrientation?: PaperOrientation; answerState?: PDFStudyAnswerState; source?: 'grading'; traceId?: string; nodeId?: string; reference?: AnswerReference }
   | { type: 'grading'; result: GradingResponseResult; references?: ReferenceUse[]; modelName: string | null; responseTime: number | null; sourcePageNumbers: number[]; paperOrientation?: PaperOrientation; traceId?: string; nodeId?: string }
 
 const getResultViewportBounds = (panel: HTMLElement) => {
@@ -214,6 +216,7 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
 
   // Panel stack state
   const { panelStack, setPanelStack, activePanelIndex, setActivePanelIndex, pushPanel } = useStudyPanelStack<PanelData>({ type: 'pdf' })
+  const [answerLayout, setAnswerLayout] = useState<AnswerLayout>('B')
 
   const [studyTraces, setStudyTraces] = useState<PDFStudyMarkerRecord[]>([])
   const pendingAnswerWritesRef = useRef<Map<string, Promise<void>>>(new Map())
@@ -378,13 +381,14 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
     if (traceUndo.busy || deletedStudyNodeIdsRef.current.has(traceId)) return
     try {
       await pendingAnswerWritesRef.current.get(traceId)?.catch(() => {})
-      const trace = await getPDFStudyMarker(traceId)
+      const trace: StudyTrace | null = await getPDFStudyMarker(traceId)
       if (!trace || trace.pdfId !== pdfId) throw new Error(appMessages.errors.rangeMissing)
       setStudyTraces(previous => previous.map(item => item.id === traceId ? trace : item))
       const paperOrientation = await getPDFPageOrientation(trace.sourcePageNumbers[0])
       const answerPanel: PanelData = {
         type: 'answer',
         questionImage: await recreateQuestionImage(trace.regions, trace.captureLayout),
+        reference: trace.answerReference ?? { pageNumber: trace.sourcePageNumbers[0] },
         sourcePageNumbers: trace.sourcePageNumbers,
         paperOrientation,
         answerState: trace.answer,
@@ -400,6 +404,7 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
           console.error('追加の質問を復元できませんでした:', error)
         }
       }
+      setAnswerLayout('B')
       setPanelStack(panels)
       // Restore breadcrumbs up to the first branch, then show the answer sheet after the PDF.
       setActivePanelIndex(1)
@@ -526,29 +531,37 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
   const handleTouchSelectionEnd = async (e: React.TouchEvent) => {
     handleOverlayTouchEnd(e, async () => {
       if (!isSelectingRef.current) return
-      await handleSelectionEnd()
+      const touch = e.changedTouches[0]
+      if (touch) await handleSelectionEnd(touch)
+      else selection.cancel()
     })
   }
 
-  const handleSelectionEnd = async () => {
+  const handleSelectionEnd = async ({ clientX, clientY }: { clientX: number; clientY: number }) => {
+    // The release can cross the divider after the last delivered move event.
+    selection.moveAt(clientX, clientY)
     const captureRect = selection.finish()
     if (!captureRect) return
 
     // Capture Image Logic (Stitching)
     try {
+      const reference = captureAnswerReference(isSplitView, activeTab, clientX,
+        { page: pageA, pane: paneARef.current }, { page: pageB, pane: paneBRef.current })
       const capturedImage = await captureSelectionArea(captureRect)
       if (capturedImage) {
-        const trace: PDFStudyMarkerRecord = {
+        const trace: StudyTrace = {
           id: `trace_${crypto.randomUUID()}`,
           pdfId,
           createdAt: Date.now(),
           regions: capturedImage.regions,
+          answerReference: reference,
           captureLayout: capturedImage.captureLayout,
           sourcePageNumbers: capturedImage.sourcePageNumbers,
         }
         await savePDFStudyMarker(trace)
         setStudyTraces(previous => [...previous, trace])
-        pushPanel({ type: 'answer', questionImage: capturedImage.image, sourcePageNumbers: capturedImage.sourcePageNumbers, paperOrientation: capturedImage.paperOrientation, traceId: trace.id, nodeId: trace.id })
+        setAnswerLayout('B')
+        pushPanel({ type: 'answer', reference, questionImage: capturedImage.image, sourcePageNumbers: capturedImage.sourcePageNumbers, paperOrientation: capturedImage.paperOrientation, traceId: trace.id, nodeId: trace.id })
         setTool('pen')
         selection.cancel()
       } else {
@@ -1061,6 +1074,8 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
   }, [activePanelIndex, activePanel?.type, activePanelIdentity, activatePanelMode])
 
   const isOnAnswerPanel = activePanel?.type === 'answer'
+  const hasReference = isOnAnswerPanel && !!activePanel.reference
+  const referenceOnly = hasReference && answerLayout === 'A'
   const activeGradingHasBranches = activePanel?.type === 'grading' &&
     (studyTraces.find(item => item.id === activePanel.traceId)?.followUps ?? [])
       .filter(item => item.parentId === (activePanel.nodeId ?? activePanel.traceId)).length > 1
@@ -1193,6 +1208,43 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
           id: traceUndo.undoSnapshot!.marker.id, region, completed: false, undo: true,
         })) : []),
   ]
+
+  const canvasControls = (
+    <StudyCanvasControls
+      tool={activePanel?.type === 'grading' || referenceOnly ? null : isEraserMode ? 'eraser' : isDrawingMode ? 'pen' : null}
+      penSize={penSize}
+      setPenSize={setPenSize}
+      eraserSize={eraserSize}
+      setEraserSize={setEraserSize}
+    />
+  )
+
+  const renderAnswer = (panel: Extract<PanelData, { type: 'answer' }>, index: number) => {
+    const sheet = (
+      <AnswerPanel
+        ref={index === activePanelIndex ? answerPanelRef : undefined}
+        questionImage={panel.questionImage}
+        initialAnswerState={panel.answerState}
+        onAnswerStateChange={panel.traceId ? state => saveStudyAnswer(panel.traceId!, panel.nodeId, state) : undefined}
+        paperOrientation={panel.paperOrientation}
+        penColor={penColor}
+        penSize={penSize}
+        isEraserMode={isEraserMode}
+        isTextMode={isTextMode}
+        textFontSize={textFontSize}
+        textDirection={textDirection}
+        eraserSize={eraserSize}
+      />
+    )
+    if (!panel.reference) return sheet
+    return (
+      <AnswerWorkspace key={panel.traceId} layout={answerLayout} reference={panel.reference}
+        pdfRecord={pdfRecord} pdfDoc={pdfDoc} drawingPaths={drawingPaths} isCtrlPressed={isCtrlPressed}>
+        {sheet}
+        {index === activePanelIndex && canvasControls}
+      </AnswerWorkspace>
+    )
+  }
 
   // PDF content panel JSX
   const pdfContent = (
@@ -1513,7 +1565,8 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
       <div className="pdf-viewer">
         <StudyToolbar
           onBack={onBack}
-          viewControls={{
+          referenceOnly={referenceOnly}
+          viewControls={hasReference ? answerViewControls(answerLayout, setAnswerLayout) : {
             pageViewControlsEnabled: activePanel?.type === 'pdf',
             isSplitView,
             toggleSplitView,
@@ -1571,13 +1624,7 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
         </div>
 
         <div ref={panelNavigationRef} style={{ flex: 1, overflow: 'hidden', position: 'relative' }}>
-          <StudyCanvasControls
-            tool={activePanel?.type === 'grading' ? null : isEraserMode ? 'eraser' : isDrawingMode ? 'pen' : null}
-            penSize={penSize}
-            setPenSize={setPenSize}
-            eraserSize={eraserSize}
-            setEraserSize={setEraserSize}
-          />
+          {!hasReference && canvasControls}
           {panelStack.map((panel, i) => (
             <div
               key={i}
@@ -1590,22 +1637,7 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
               }}
             >
               {panel.type === 'pdf' && pdfContent}
-              {panel.type === 'answer' && (
-                <AnswerPanel
-                  ref={i === activePanelIndex ? answerPanelRef : undefined}
-                  questionImage={panel.questionImage}
-                  initialAnswerState={panel.answerState}
-                  onAnswerStateChange={panel.traceId ? state => saveStudyAnswer(panel.traceId!, panel.nodeId, state) : undefined}
-                  paperOrientation={panel.paperOrientation}
-                  penColor={penColor}
-                  penSize={penSize}
-                  isEraserMode={isEraserMode}
-                  isTextMode={isTextMode}
-                  textFontSize={textFontSize}
-                  textDirection={textDirection}
-                  eraserSize={eraserSize}
-                />
-              )}
+              {panel.type === 'answer' && renderAnswer(panel, i)}
               {panel.type === 'grading' && (
                 <div
                   ref={i === activePanelIndex ? gradingPanelRef : undefined}

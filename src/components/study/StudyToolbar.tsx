@@ -15,6 +15,7 @@ interface StudyToolbarProps {
     onBack?: () => void;
     breadcrumbs?: BreadcrumbItem[];
     viewControls: StudyViewControlsProps;
+    referenceOnly?: boolean;
 
     // Grading
     isSelectionMode: boolean;
@@ -56,6 +57,7 @@ export const StudyToolbar: React.FC<StudyToolbarProps> = ({
     onBack,
     breadcrumbs,
     viewControls,
+    referenceOnly,
     isSelectionMode,
     isGrading,
     referenceControl,
@@ -122,7 +124,9 @@ export const StudyToolbar: React.FC<StudyToolbarProps> = ({
             homeLabel={appT('toolbar.home')}
         >
 
-            <>
+            {referenceOnly ? (
+                <button onClick={viewControls.toggleActiveTab}>{appT('references.returnAnswer')}</button>
+            ) : <>
                 <div className="divider"></div>
 
                 {/* 描画ツール */}
@@ -228,7 +232,7 @@ export const StudyToolbar: React.FC<StudyToolbarProps> = ({
                         </button>
                     </>
                 )}
-            </>
+            </>}
         </StudyToolbarFrame>
     );
 };

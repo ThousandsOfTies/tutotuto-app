@@ -12,6 +12,11 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname,
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText, { exports: toolModeExports, require });
 const { studyToolForPanel } = toolModeExports;
+const answerView = {};
+vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname,
+    '../src/components/study/answerView.ts'), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText, { exports: answerView });
 
 // Run the real component handlers with deterministic canvas/API/storage adapters.
 const filename = path.join(__dirname, '../src/components/study/StudyPanel.tsx');
@@ -34,7 +39,7 @@ function handler(name, adapters, componentAst = ast) {
     }).outputText;
     return vm.runInNewContext(code + '\nrun', {
         appMessages: require('../src/i18n/locales/ja.json'),
-        setTool() {}, studyToolForPanel,
+        setTool() {}, studyToolForPanel, setAnswerLayout() {}, ...answerView,
         traceUndo: { busy: false }, deletedStudyNodeIdsRef: { current: new Set() }, handledTracePointerRef: { current: false },
         gradingInFlight: { current: false }, aiUsage: { canRequest: async () => true, record: async () => true, refresh: async () => {} },
         referenceOptions: { enabled: false }, reviewController: { current: null }, setReferenceRequest() {}, AbortController,
@@ -585,10 +590,77 @@ test('restores a single follow-up path and stops at the first branch', async () 
     assert.equal(panels.at(-1).questionImage, 'image:branch-b');
 });
 
+test('answer controls split with B on the right, swap, and return to B', () => {
+    let layout = 'B';
+    const controls = () => answerView.answerViewControls(layout, next => { layout = next; });
+    controls().toggleActiveTab();
+    assert.equal(controls().activeTab, 'A');
+    controls().toggleSplitView();
+    assert.equal(layout, 'AB');
+    assert.equal(controls().isSplitView, true);
+    controls().toggleSplitView();
+    assert.equal(layout, 'BA');
+    controls().toggleActiveTab();
+    assert.equal(layout, 'B');
+    controls().toggleSplitView();
+    assert.equal(layout, 'AB');
+});
+
+test('single PDF keeps its view; split PDF keeps the opposite of the release pane', async () => {
+    for (const [split, tab, start, end, expected] of [
+        [false, 'A', 400, 150, 12], [false, 'B', 100, 390, 15],
+        [true, 'B', 160, 290, 15], [true, 'B', 610, 400, 12],
+        [true, 'B', 150, 310, 12], [true, 'B', 610, 290, 15],
+    ]) {
+        const pane = (left, right, zoom) => ({
+            getContainerRect: () => ({ left, right, width: right - left, height: 500 }),
+            getZoom: () => zoom, getPanOffset: () => ({ x: -70, y: -30 }),
+        });
+        let saved, panel, mode, rectangle;
+        const run = handler('handleSelectionEnd', {
+            containerRef: { current: { getBoundingClientRect: () => ({ left: 100, top: 20 }) } },
+            selectionStartRef: { current: { x: start - 100, y: 10 } },
+            isSelectingRef: { current: true }, isSplitView: split, activeTab: tab,
+            paneARef: { current: split || tab === 'A' ? pane(100, 297, 2) : null },
+            paneBRef: { current: split || tab === 'B' ? pane(303, 800, 3) : null },
+            pageA: 12, pageB: 15, pdfId: 'book',
+            captureSelectionArea: async rect => {
+                rectangle = rect;
+                return { image: 'combined', sourcePageNumbers: [12, 15], regions: [] };
+            },
+            crypto: { randomUUID: () => 'id' }, savePDFStudyMarker: async record => { saved = record; },
+            setStudyTraces() {}, setAnswerLayout: value => { mode = value; }, pushPanel: value => { panel = value; },
+        });
+        await run({ clientX: end, clientY: 200 });
+        assert.equal(rectangle.width, Math.abs(end - start));
+        assert.equal(mode, 'B');
+        assert.equal(panel.questionImage, 'combined');
+        assert.equal(panel.reference, saved.answerReference);
+        assert.equal(panel.reference.pageNumber, expected);
+        assert.equal(panel.reference.viewport.zoom, expected === 12 ? 2 : 3);
+        assert.equal(panel.reference.viewport.panOffset.x, -70);
+    }
+});
+
+test('touch release uses the changed touch and ignores a cancelled pinch', async () => {
+    const touches = [];
+    const isSelectingRef = { current: true };
+    const release = handler('handleTouchSelectionEnd', {
+        isSelectingRef, handleOverlayTouchEnd: (_, done) => done(),
+        handleSelectionEnd: point => touches.push(point.clientX),
+    });
+    await release({ changedTouches: [{ clientX: 410, clientY: 170 }] });
+    isSelectingRef.current = false;
+    await release({ changedTouches: [{ clientX: 190, clientY: 170 }] });
+    assert.deepEqual(touches, [410]);
+});
+
 test('confirming a PDF range stores coordinates without storing the cropped image', async () => {
     const saved = [], panels = [];
     const run = handler('handleSelectionEnd', {
         isSelectingRef: { current: true }, selectionRect: { x: 0, y: 0, width: 100, height: 100 },
+        isSplitView: false, activeTab: 'B', pageA: 1, pageB: 2,
+        paneARef: { current: null }, paneBRef: { current: null },
         captureSelectionArea: async () => ({
             image: 'data:image/png;base64,temporary', sourcePageNumbers: [2],
             regions: [{ pageNumber: 2, x: 0.1, y: 0.2, width: 0.3, height: 0.4 }],
@@ -599,7 +671,7 @@ test('confirming a PDF range stores coordinates without storing the cropped imag
         setStudyTraces() {}, pushPanel: value => panels.push(value),
         setIsSelectionMode() {}, setSelectionRect() {}, addStatusMessage() {}, console,
     });
-    await run();
+    await run({ clientX: 100, clientY: 100 });
     assert.equal(saved.length, 1);
     assert.deepEqual(Array.from(saved[0].regions, region => region.pageNumber), [2]);
     assert.equal(saved[0].captureLayout.width, 100);
@@ -803,6 +875,7 @@ test('a graded PDF mark opens the saved answer sheet with its grading result in 
     assert.equal(panels[1].traceId, 'trace');
     assert.equal(panels[1].paperOrientation, 'landscape');
     assert.equal(panels[1].questionImage, 'data:image/png;base64,recreated');
+    assert.equal(panels[1].reference.pageNumber, 2, 'legacy markers use the first captured page');
     assert.equal(panels[1].answerState, answer);
     assert.equal(panels[2].result.problems.length, 0);
     assert.equal(activeIndex, 1);
@@ -855,6 +928,7 @@ test('an ungraded PDF mark opens its saved answer', async () => {
         pdfId: 'book', pendingAnswerWritesRef: { current: new Map() },
         getPDFStudyMarker: async () => ({
             id: 'trace', pdfId: 'book', sourcePageNumbers: [2], regions: [{ pageNumber: 2 }], answer,
+            answerReference: { pageNumber: 3 },
         }),
         getPDFPageOrientation: async () => 'portrait',
         recreateQuestionImage: async () => 'data:image/png;base64,recreated',
@@ -864,6 +938,7 @@ test('an ungraded PDF mark opens its saved answer', async () => {
         addStatusMessage() {}, console,
     });
     await run('trace');
+    assert.equal(panels[1].reference.pageNumber, 3);
     assert.equal(panels[1].type, 'answer');
     assert.equal(panels[1].answerState, answer);
 });
