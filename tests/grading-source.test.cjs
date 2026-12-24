@@ -848,12 +848,18 @@ test('grading and follow-ups count only successful responses, and retain answers
     }
 });
 
-test('viewing the PDF keeps the path back to the active answer, grading and question', () => {
-    const panelStack = [{ type: 'pdf' }, { type: 'answer' }, { type: 'grading' }, { type: 'answer', source: 'grading' }];
-    const visible = (activePanelIndex, activeGradingHasBranches) =>
-        handler('visibleBreadcrumbPanels', { panelStack, activePanelIndex, activeGradingHasBranches });
-    assert.deepEqual(visible(0, false), panelStack);
-    assert.deepEqual(visible(2, true), panelStack.slice(0, 3));
+test('PDF breadcrumbs omit the answer shortcut without shifting grading and follow-up targets', () => {
+    const panelStack = [{ type: 'pdf' }, { type: 'answer', source: 'pdf' }];
+    const visible = (activePanelIndex, activeGradingHasBranches = false) =>
+        handler('visibleBreadcrumbPanels', {
+            panelStack, activePanel: panelStack[activePanelIndex], activePanelIndex, activeGradingHasBranches,
+        }).map(({ index }) => index);
+    assert.deepEqual(visible(0), [0]);
+    assert.deepEqual(visible(1), [0, 1]);
+    panelStack.push({ type: 'grading' }, { type: 'answer', source: 'grading' });
+    assert.deepEqual(visible(0), [0, 2, 3]);
+    assert.deepEqual(visible(2, true), [0, 1, 2]);
+    assert.deepEqual(visible(3), [0, 1, 2, 3]);
 });
 
 test('PDF access keeps original pages for grading and questions, and records one use per completed answer', async () => {

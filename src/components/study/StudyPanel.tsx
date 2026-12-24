@@ -1082,8 +1082,12 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
   const activeGradingHasBranches = activePanel?.type === 'grading' &&
     (studyTraces.find(item => item.id === activePanel.traceId)?.followUps ?? [])
       .filter(item => item.parentId === (activePanel.nodeId ?? activePanel.traceId)).length > 1
-  // Checking another page must not hide the route back to the live answer sheet.
-  const visibleBreadcrumbPanels = activeGradingHasBranches ? panelStack.slice(0, activePanelIndex + 1) : panelStack
+  // The PDF marker opens its answer. Keep the original indices for later results and questions.
+  const visibleBreadcrumbPanels = panelStack.flatMap((panel, index) => {
+    if (activeGradingHasBranches && index > activePanelIndex) return []
+    if (activePanel?.type === 'pdf' && panel.type === 'answer' && panel.source === 'pdf') return []
+    return [{ panel, index }]
+  })
 
   const renderGradingStudyMarkers = (panel: Extract<PanelData, { type: 'grading' }>, viewportRef: React.RefObject<HTMLDivElement>) => {
     if (!panel.traceId) return null
@@ -1568,16 +1572,16 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
             activeTab,
             toggleActiveTab,
           }}
-          breadcrumbs={visibleBreadcrumbPanels.map((panel, i) => ({
+          breadcrumbs={visibleBreadcrumbPanels.map(({ panel, index }) => ({
             label: activePanel?.type === 'pdf' && panel.type === 'answer'
-              ? appT(panel.source === 'grading' ? 'references.returnQuestion' : 'references.returnAnswer')
+              ? appT('references.returnQuestion')
               : getPanelLabel(panel),
             content: panel.type === 'pdf' ? <>
               <BookCoverThumbnail record={pdfRecord} size="toolbar" />
               {activePanelIndex > 0 && <span>{appT(isOnAnswerPanel ? 'references.view' : 'references.viewPdf')}</span>}
             </> : undefined,
-            onClick: () => { if (!isGrading && !traceUndo.busy) navigateToPanel(i) },
-            isCurrent: i === activePanelIndex
+            onClick: () => { if (!isGrading && !traceUndo.busy) navigateToPanel(index) },
+            isCurrent: index === activePanelIndex
           }))}
           isSelectionMode={isSelectionMode || isGradingCaptureMode}
           isGrading={isGrading}
