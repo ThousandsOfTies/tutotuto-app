@@ -125,7 +125,9 @@ export const StudyToolbar: React.FC<StudyToolbarProps> = ({
         >
 
             {referenceOnly ? (
-                <button onClick={viewControls.toggleActiveTab}>{appT('references.returnAnswer')}</button>
+                <button onClick={viewControls.toggleActiveTab}>
+                    {appT(submissionKind === 'ask' ? 'references.returnQuestion' : 'references.returnAnswer')}
+                </button>
             ) : <>
                 <div className="divider"></div>
 

@@ -35,11 +35,12 @@ function handler(name, adapters, componentAst = ast) {
     visit(componentAst);
     assert.ok(initializer, name);
     const code = ts.transpileModule('const run = ' + initializer.getText(componentAst), {
-        compilerOptions: { target: ts.ScriptTarget.ES2022 }
+        fileName: 'handler.tsx',
+        compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React }
     }).outputText;
     return vm.runInNewContext(code + '\nrun', {
         appMessages: require('../src/i18n/locales/ja.json'),
-        setTool() {}, studyToolForPanel, setAnswerLayout() {}, ...answerView,
+        setTool() {}, studyToolForPanel, ...answerView,
         traceUndo: { busy: false }, deletedStudyNodeIdsRef: { current: new Set() }, handledTracePointerRef: { current: false },
         gradingInFlight: { current: false }, aiUsage: { canRequest: async () => true, record: async () => true, refresh: async () => {} },
         referenceOptions: { enabled: false }, reviewController: { current: null }, setReferenceRequest() {}, AbortController,
@@ -606,6 +607,45 @@ test('answer controls split with B on the right, swap, and return to B', () => {
     assert.equal(layout, 'AB');
 });
 
+test('each follow-up keeps its own layout, source result and writing sheet through a restored branch', async () => {
+    const original = { type: 'answer', layout: 'BA', source: 'pdf' };
+    const first = { type: 'grading', nodeId: 'root', result: { problems: [{ problemNumber: '1' }] } };
+    const second = { result: { pageType: 'follow-up-question', overallComment: 'Explanation', problems: [] } };
+    const region = { x: 0.1, y: 0.75, width: 0.5, height: 0.1 };
+    const trace = { id: 'root', sourcePageNumbers: [5], followUps: [
+        { id: 'question', parentId: 'root', region, grading: second },
+        { id: 'other', parentId: 'question', region },
+        { id: 'chosen', parentId: 'question', region, answer: { strokes: ['saved'] } },
+    ] };
+    let panels = [{ type: 'pdf' }, original, first];
+    const append = handler('appendFollowUpPath', { loadFollowUpQuestionImage: async (_, id) => id });
+    await append(trace, panels, 'portrait');
+    assert.equal(panels[3].layout, 'B');
+    const change = index => handler('setAnswerLayout', {
+        activePanelIndex: index, setPanelStack: update => { panels = update(panels); },
+    });
+    change(3)('AB');
+    await append(trace, panels, 'portrait', 'chosen');
+    assert.equal(panels[5].layout, 'B');
+    change(5)('A');
+    assert.equal(panels[1], original);
+    assert.equal(panels[3].layout, 'AB');
+    assert.equal(panels[5].layout, 'A');
+    const render = handler('renderAnswer', {
+        React: require('react'), panelStack: panels, activePanelIndex: 5, answerPanelRef: {},
+        AnswerPanel: 'sheet', GradingResult: 'result', AnswerWorkspace: 'workspace',
+        penColor: 'red', penSize: 3, isEraserMode: false, isTextMode: false, textFontSize: 16,
+        textDirection: 'horizontal', eraserSize: 20, canvasControls: null, openReferencePage() {},
+    });
+    assert.equal(render(panels[3], 3).props.reference.props.result, first.result);
+    const { reference, children } = render(panels[5], 5).props;
+    assert.equal(reference.props.result, second.result);
+    assert.equal(reference.props.focusRegion, region);
+    assert.equal(reference.props.studyMarkers, undefined);
+    assert.equal(children[0].props.questionImage, 'chosen');
+    assert.equal(children[0].props.initialAnswerState, trace.followUps[2].answer);
+});
+
 test('single PDF keeps its view; split PDF keeps the opposite of the release pane', async () => {
     for (const [split, tab, start, end, expected] of [
         [false, 'A', 400, 150, 12], [false, 'B', 100, 390, 15],
@@ -616,7 +656,7 @@ test('single PDF keeps its view; split PDF keeps the opposite of the release pan
             getContainerRect: () => ({ left, right, width: right - left, height: 500 }),
             getZoom: () => zoom, getPanOffset: () => ({ x: -70, y: -30 }),
         });
-        let saved, panel, mode, rectangle;
+        let saved, panel, rectangle;
         const run = handler('handleSelectionEnd', {
             containerRef: { current: { getBoundingClientRect: () => ({ left: 100, top: 20 }) } },
             selectionStartRef: { current: { x: start - 100, y: 10 } },
@@ -629,11 +669,11 @@ test('single PDF keeps its view; split PDF keeps the opposite of the release pan
                 return { image: 'combined', sourcePageNumbers: [12, 15], regions: [] };
             },
             crypto: { randomUUID: () => 'id' }, savePDFStudyMarker: async record => { saved = record; },
-            setStudyTraces() {}, setAnswerLayout: value => { mode = value; }, pushPanel: value => { panel = value; },
+            setStudyTraces() {}, pushPanel: value => { panel = value; },
         });
         await run({ clientX: end, clientY: 200 });
         assert.equal(rectangle.width, Math.abs(end - start));
-        assert.equal(mode, 'B');
+        assert.equal(panel.layout, 'B');
         assert.equal(panel.questionImage, 'combined');
         assert.equal(panel.reference, saved.answerReference);
         assert.equal(panel.reference.pageNumber, expected);

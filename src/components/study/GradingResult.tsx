@@ -2,9 +2,9 @@ import { useAppTranslation } from '../../i18n'
 import { ReviewSources } from './ReviewAccess'
 import type { ReferenceUse } from '../../book/review'
 import { useTranslation } from 'react-i18next'
-import { lazy, Suspense, useRef, type ReactNode, type RefObject } from 'react'
+import { lazy, Suspense, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { GradingResponseResult } from '@home-teacher/common/services/api'
-import { SNSLinkRecord } from '@home-teacher/common/utils/indexedDB'
+import type { PDFStudyFollowUp, SNSLinkRecord } from '@home-teacher/common/utils/indexedDB'
 // import { getSNSIcon } from '@home-teacher/common/constants/sns'
 import './GradingResult.css'
 
@@ -19,12 +19,15 @@ interface GradingResultProps {
   modelName?: string | null
   responseTime?: number | null
   pdfId?: string
+  focusRegion?: PDFStudyFollowUp['region']
   studyMarkers?: ReactNode | ((viewportRef: RefObject<HTMLDivElement>) => ReactNode)
 }
 
 const GradingResult = ({ result, snsLinks = [], timeLimitMinutes = 30, modelName, responseTime, pdfId, studyMarkers,
-  references, onOpenPage }: GradingResultProps) => {
+  references, onOpenPage, focusRegion }: GradingResultProps) => {
   const viewportRef = useRef<HTMLDivElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
+  const innerRef = useRef<HTMLDivElement>(null)
   const { t } = useTranslation()
   const { t: appT } = useAppTranslation()
 
@@ -32,6 +35,33 @@ const GradingResult = ({ result, snsLinks = [], timeLimitMinutes = 30, modelName
     problem.problemNumber !== null && problem.isCorrect !== null
   ) || []
   const isQuestionResponse = result?.pageType === 'follow-up-question'
+
+  // The result reflows in a narrower pane. Locate the selected passage in the
+  // same normalized coordinates used by the saved marker, including lazy math.
+  useLayoutEffect(() => {
+    const content = contentRef.current
+    const inner = innerRef.current
+    if (!focusRegion || !content || !inner) return
+    let center = focusRegion.y + focusRegion.height / 2
+    const offset = () => inner.getBoundingClientRect().top - content.getBoundingClientRect().top
+    const align = () => {
+      if (!inner.clientHeight || !content.clientHeight) return
+      content.scrollTop += offset() + inner.clientHeight * center - content.clientHeight / 2
+    }
+    const remember = () => {
+      if (inner.clientHeight > content.clientHeight && content.clientHeight) {
+        center = (content.clientHeight / 2 - offset()) / inner.clientHeight
+      }
+    }
+    align()
+    const observer = new ResizeObserver(align)
+    observer.observe(inner)
+    content.addEventListener('scroll', remember)
+    return () => {
+      observer.disconnect()
+      content.removeEventListener('scroll', remember)
+    }
+  }, [focusRegion])
 
   const openSNSSelectionPage = () => {
     const returnUrlString = pdfId ? `./?pdfId=${encodeURIComponent(pdfId)}` : './'
@@ -41,8 +71,8 @@ const GradingResult = ({ result, snsLinks = [], timeLimitMinutes = 30, modelName
 
   return (
     <div className="grading-result-content" ref={viewportRef}>
-      <div className="result-content">
-        <div className="result-inner">
+      <div className="result-content" ref={contentRef}>
+        <div className="result-inner" ref={innerRef}>
           {isQuestionResponse ? (
             <div className="question-response">
               <h3>{appT('answer.title')}</h3>

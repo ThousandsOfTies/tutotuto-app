@@ -5,35 +5,22 @@ import { useStudySplitResize } from '@home-teacher/common/hooks/useStudySplitRes
 import type { DrawingPath } from '@thousands-of-ties/drawing-common'
 import type { AnswerLayout, AnswerReference } from './answerView'
 
-interface Props {
-  layout: AnswerLayout
+interface PDFReferenceProps {
   reference: AnswerReference
+  visible: boolean
   pdfRecord: PDFFileRecord
   pdfDoc: PDFPaneHandle['pdfDoc']
   drawingPaths: ReadonlyMap<number, DrawingPath[]>
   isCtrlPressed: boolean
-  children: ReactNode
 }
 
 const ignoreEdit = () => {}
 const emptyPaths: DrawingPath[] = []
 
-export function AnswerWorkspace({ layout, reference, pdfRecord, pdfDoc, drawingPaths, isCtrlPressed, children }: Props) {
-  const container = useRef<HTMLDivElement>(null)
+export function PDFReference({ reference, visible, pdfRecord, pdfDoc, drawingPaths, isCtrlPressed }: PDFReferenceProps) {
   const pane = useRef<PDFPaneHandle>(null)
   const referenceContainer = useRef<HTMLDivElement>(null)
   const [page, setPage] = useState(reference.pageNumber)
-  const [opened, setOpened] = useState(false)
-  const split = layout === 'AB' || layout === 'BA'
-  const showReference = layout !== 'B'
-  const { splitRatio, handleResizeStart, isResizing } = useStudySplitResize(
-    'tutotuto.answerSplitRatio', () => container.current)
-
-  // Only render a third PDF pane on demand. Keep both surfaces mounted across
-  // switches so page turns, ink, text and undo history remain independent.
-  useEffect(() => {
-    if (showReference) setOpened(true)
-  }, [showReference])
 
   useEffect(() => {
     const element = referenceContainer.current
@@ -53,30 +40,54 @@ export function AnswerWorkspace({ layout, reference, pdfRecord, pdfDoc, drawingP
     return () => observer.disconnect()
   }, [])
 
+  return (
+    <div ref={referenceContainer} style={{ height: '100%' }}>
+      <PDFPane
+        ref={pane}
+        style={{ height: '100%' }}
+        pdfDoc={pdfDoc}
+        pdfRecord={pdfRecord}
+        initialViewport={reference.viewport}
+        pageNum={page}
+        onPageChange={setPage}
+        wheelPageNavigation={visible}
+        drawingPaths={drawingPaths.get(page) ?? emptyPaths}
+        drawingPathsByPage={drawingPaths}
+        tool="none" color="" size={0} eraserSize={0}
+        isCtrlPressed={isCtrlPressed}
+        onPathAdd={ignoreEdit}
+        onPathsChange={ignoreEdit}
+      />
+    </div>
+  )
+}
+
+interface WorkspaceProps {
+  layout: AnswerLayout
+  reference: ReactNode
+  children: ReactNode
+}
+
+export function AnswerWorkspace({ layout, reference, children }: WorkspaceProps) {
+  const container = useRef<HTMLDivElement>(null)
+  const [opened, setOpened] = useState(false)
+  const split = layout === 'AB' || layout === 'BA'
+  const showReference = layout !== 'B'
+  const { splitRatio, handleResizeStart, isResizing } = useStudySplitResize(
+    'tutotuto.answerSplitRatio', () => container.current)
+
+  // Mount A on demand, then retain its scroll position and B's live canvas.
+  useEffect(() => {
+    if (showReference) setOpened(true)
+  }, [showReference])
+
   const referenceWidth = layout === 'BA' ? 1 - splitRatio : splitRatio
   return (
     <div ref={container} className="answer-workspace" style={{ flexDirection: layout === 'BA' ? 'row-reverse' : 'row' }}>
-      <div ref={referenceContainer} hidden={!showReference} className="answer-reference"
+      <div hidden={!showReference} className="answer-reference"
         data-wheel-panel-navigation-ignore
         style={{ width: split ? `calc(${referenceWidth * 100}% - 3px)` : '100%' }}>
-        {(showReference || opened) && (
-          <PDFPane
-            ref={pane}
-            style={{ height: '100%' }}
-            pdfDoc={pdfDoc}
-            pdfRecord={pdfRecord}
-            initialViewport={reference.viewport}
-            pageNum={page}
-            onPageChange={setPage}
-            wheelPageNavigation={showReference}
-            drawingPaths={drawingPaths.get(page) ?? emptyPaths}
-            drawingPathsByPage={drawingPaths}
-            tool="none" color="" size={0} eraserSize={0}
-            isCtrlPressed={isCtrlPressed}
-            onPathAdd={ignoreEdit}
-            onPathsChange={ignoreEdit}
-          />
-        )}
+        {(showReference || opened) && reference}
       </div>
       {split && <div className="answer-divider" data-resizing={isResizing}
         onMouseDown={handleResizeStart} onTouchStart={handleResizeStart} />}

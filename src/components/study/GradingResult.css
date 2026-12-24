@@ -22,6 +22,18 @@
   padding: 24px;
 }
 
+.answer-reference .result-content {
+  padding: 10px;
+  overflow-wrap: anywhere;
+  overflow-anchor: none;
+}
+
+.answer-reference .result-inner,
+.answer-reference .problem-item,
+.answer-reference .question-response {
+  padding: 12px;
+}
+
 .grading-study-markers {
   position: absolute;
   inset: 0;

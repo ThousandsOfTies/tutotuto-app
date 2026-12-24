@@ -18,7 +18,7 @@ import { DEFAULT_MODEL_ID } from '@home-teacher/common/constants/grading'
 import { type GradeResponse, GradingResponseResult, getAvailableModels, gradeWork, askQuestion, ModelInfo } from '@home-teacher/common/services/api'
 import GradingResult from './GradingResult'
 import AnswerPanel, { AnswerPanelHandle } from './AnswerPanel'
-import { AnswerWorkspace } from './AnswerWorkspace'
+import { AnswerWorkspace, PDFReference } from './AnswerWorkspace'
 import { answerViewControls, captureAnswerReference, type AnswerLayout, type AnswerReference, type StudyTrace } from './answerView'
 import VoiceTextEditor from './VoiceTextEditor'
 import { getAllSNSLinks, SNSLinkRecord, PDFFileRecord, saveGradingHistory, generateGradingHistoryId, saveGradingImage, PDFStudyAnswerState, PDFStudyRegion, PDFStudyMarkerRecord, PDFStudyFollowUp, savePDFStudyMarker, getPDFStudyMarker, getPDFStudyMarkersByPdfId, appendPDFStudyFollowUp, getPDFStudyAsset } from '@home-teacher/common/utils/indexedDB'
@@ -87,9 +87,23 @@ const getGradingCaptureGeometry = (
   }
 }
 
+type AnswerData = {
+  type: 'answer'
+  layout: AnswerLayout
+  questionImage: string
+  sourcePageNumbers: number[]
+  paperOrientation?: PaperOrientation
+  answerState?: PDFStudyAnswerState
+  traceId?: string
+  nodeId?: string
+} & (
+  | { source: 'pdf'; reference: AnswerReference }
+  | { source: 'grading'; region: PDFStudyFollowUp['region'] }
+)
+
 type PanelData =
   | { type: 'pdf' }
-  | { type: 'answer'; questionImage: string; sourcePageNumbers: number[]; paperOrientation?: PaperOrientation; answerState?: PDFStudyAnswerState; source?: 'grading'; traceId?: string; nodeId?: string; reference?: AnswerReference }
+  | AnswerData
   | { type: 'grading'; result: GradingResponseResult; references?: ReferenceUse[]; modelName: string | null; responseTime: number | null; sourcePageNumbers: number[]; paperOrientation?: PaperOrientation; traceId?: string; nodeId?: string }
 
 const getResultViewportBounds = (panel: HTMLElement) => {
@@ -216,7 +230,10 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
 
   // Panel stack state
   const { panelStack, setPanelStack, activePanelIndex, setActivePanelIndex, pushPanel } = useStudyPanelStack<PanelData>({ type: 'pdf' })
-  const [answerLayout, setAnswerLayout] = useState<AnswerLayout>('B')
+  const setAnswerLayout = (layout: AnswerLayout) => {
+    setPanelStack(previous => previous.map((panel, index) =>
+      index === activePanelIndex && panel.type === 'answer' ? { ...panel, layout } : panel))
+  }
 
   const [studyTraces, setStudyTraces] = useState<PDFStudyMarkerRecord[]>([])
   const pendingAnswerWritesRef = useRef<Map<string, Promise<void>>>(new Map())
@@ -358,6 +375,8 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
       panels.push({
         type: 'answer',
         questionImage: await loadFollowUpQuestionImage(trace.id, child.id),
+        layout: 'B',
+        region: child.region,
         sourcePageNumbers: trace.sourcePageNumbers,
         paperOrientation,
         source: 'grading',
@@ -388,6 +407,8 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
       const answerPanel: PanelData = {
         type: 'answer',
         questionImage: await recreateQuestionImage(trace.regions, trace.captureLayout),
+        source: 'pdf',
+        layout: 'B',
         reference: trace.answerReference ?? { pageNumber: trace.sourcePageNumbers[0] },
         sourcePageNumbers: trace.sourcePageNumbers,
         paperOrientation,
@@ -404,7 +425,6 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
           console.error('追加の質問を復元できませんでした:', error)
         }
       }
-      setAnswerLayout('B')
       setPanelStack(panels)
       // Restore breadcrumbs up to the first branch, then show the answer sheet after the PDF.
       setActivePanelIndex(1)
@@ -560,8 +580,11 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
         }
         await savePDFStudyMarker(trace)
         setStudyTraces(previous => [...previous, trace])
-        setAnswerLayout('B')
-        pushPanel({ type: 'answer', reference, questionImage: capturedImage.image, sourcePageNumbers: capturedImage.sourcePageNumbers, paperOrientation: capturedImage.paperOrientation, traceId: trace.id, nodeId: trace.id })
+        pushPanel({
+          type: 'answer', source: 'pdf', layout: 'B', reference, questionImage: capturedImage.image,
+          sourcePageNumbers: capturedImage.sourcePageNumbers, paperOrientation: capturedImage.paperOrientation,
+          traceId: trace.id, nodeId: trace.id,
+        })
         setTool('pen')
         selection.cancel()
       } else {
@@ -669,7 +692,7 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
         setStudyTraces(previous => previous.map(item => item.id === updated.id ? updated : item))
       }
       pushPanel({
-        type: 'answer', questionImage: capturedImage,
+        type: 'answer', layout: 'B', region: geometry.region, questionImage: capturedImage,
         sourcePageNumbers: sourcePanel.sourcePageNumbers,
         paperOrientation: sourcePanel.paperOrientation ?? await getPDFPageOrientation(sourcePanel.sourcePageNumbers[0]),
         source: 'grading', traceId: sourcePanel.traceId, nodeId,
@@ -1074,8 +1097,7 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
   }, [activePanelIndex, activePanel?.type, activePanelIdentity, activatePanelMode])
 
   const isOnAnswerPanel = activePanel?.type === 'answer'
-  const hasReference = isOnAnswerPanel && !!activePanel.reference
-  const referenceOnly = hasReference && answerLayout === 'A'
+  const referenceOnly = isOnAnswerPanel && activePanel.layout === 'A'
   const activeGradingHasBranches = activePanel?.type === 'grading' &&
     (studyTraces.find(item => item.id === activePanel.traceId)?.followUps ?? [])
       .filter(item => item.parentId === (activePanel.nodeId ?? activePanel.traceId)).length > 1
@@ -1219,7 +1241,14 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
     />
   )
 
-  const renderAnswer = (panel: Extract<PanelData, { type: 'answer' }>, index: number) => {
+  const openReferencePage = (page: number) => {
+    if (isGrading || traceUndo.busy) return
+    if (activeTab === 'A') handlePageAChange(page)
+    else handlePageBChange(page)
+    navigateToPanel(0)
+  }
+
+  const renderAnswer = (panel: AnswerData, index: number) => {
     const sheet = (
       <AnswerPanel
         ref={index === activePanelIndex ? answerPanelRef : undefined}
@@ -1236,10 +1265,19 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
         eraserSize={eraserSize}
       />
     )
-    if (!panel.reference) return sheet
+    // The preceding result is also the parent sent with a follow-up question.
+    // Keep the reference free of capture handlers, branch markers and SNS actions.
+    const parent = panelStack[index - 1]
+    const reference = panel.source === 'pdf'
+      ? <PDFReference reference={panel.reference} visible={panel.layout !== 'B'} pdfRecord={pdfRecord} pdfDoc={pdfDoc}
+          drawingPaths={drawingPaths} isCtrlPressed={isCtrlPressed} />
+      : parent?.type === 'grading' && (
+          <GradingResult result={parent.result} references={parent.references}
+            modelName={parent.modelName} responseTime={parent.responseTime}
+            onOpenPage={openReferencePage} focusRegion={panel.region} />
+        )
     return (
-      <AnswerWorkspace key={panel.traceId} layout={answerLayout} reference={panel.reference}
-        pdfRecord={pdfRecord} pdfDoc={pdfDoc} drawingPaths={drawingPaths} isCtrlPressed={isCtrlPressed}>
+      <AnswerWorkspace key={panel.nodeId ?? panel.traceId} layout={panel.layout} reference={reference}>
         {sheet}
         {index === activePanelIndex && canvasControls}
       </AnswerWorkspace>
@@ -1566,7 +1604,7 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
         <StudyToolbar
           onBack={onBack}
           referenceOnly={referenceOnly}
-          viewControls={hasReference ? answerViewControls(answerLayout, setAnswerLayout) : {
+          viewControls={isOnAnswerPanel ? answerViewControls(activePanel.layout, setAnswerLayout) : {
             pageViewControlsEnabled: activePanel?.type === 'pdf',
             isSplitView,
             toggleSplitView,
@@ -1624,7 +1662,7 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
         </div>
 
         <div ref={panelNavigationRef} style={{ flex: 1, overflow: 'hidden', position: 'relative' }}>
-          {!hasReference && canvasControls}
+          {!isOnAnswerPanel && canvasControls}
           {panelStack.map((panel, i) => (
             <div
               key={i}
@@ -1654,12 +1692,7 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
                   <GradingResult
                     result={panel.result}
                     references={panel.references}
-                    onOpenPage={page => {
-                      if (isGrading || traceUndo.busy) return
-                      if (activeTab === 'A') handlePageAChange(page)
-                      else handlePageBChange(page)
-                      navigateToPanel(0)
-                    }}
+                    onOpenPage={openReferencePage}
                     snsLinks={snsLinks}
                     timeLimitMinutes={snsTimeLimit}
                     modelName={panel.modelName}
