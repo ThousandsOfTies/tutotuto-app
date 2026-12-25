@@ -18,6 +18,70 @@
   overflow: hidden;
 }
 
+.tuto-panel-preview {
+  display: inline-grid;
+  place-items: center;
+  width: 48px;
+  height: 34px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+
+.tuto-panel-preview:disabled { cursor: default; opacity: 1; }
+.tuto-panel-preview:enabled:hover { outline: 2px solid white; }
+[aria-current="page"] > .tuto-panel-preview { outline: 2px solid #16834a; }
+.tuto-panel-preview:focus-visible { outline: 2px solid #075bd8; }
+
+.tuto-panel-preview canvas,
+.tuto-result-preview {
+  display: block;
+  width: 48px;
+  height: 34px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.tuto-result-preview {
+  background: white;
+  color: #20334b;
+  pointer-events: none;
+}
+
+.tuto-result-page {
+  display: grid;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 240px;
+  padding: 9px;
+  transform-origin: top left;
+  transform: scale(.2);
+  text-align: left;
+  font: 14px/1.35 sans-serif;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.tuto-result-page > span {
+  padding: 6px;
+  border-radius: 6px;
+  border: 3px solid;
+  max-height: 56px;
+  overflow: hidden;
+}
+
+.tuto-result-page strong { display: block; }
+.tuto-result-page .correct { border-color: #4caf50; background: #f1f8f4; }
+.tuto-result-page .incorrect { border-color: #f44336; background: #fef5f5; }
+.tuto-result-page .reply {
+  max-height: 140px;
+  border: 0;
+  border-left: 6px solid #2196f3;
+  background: #f4f9ff;
+}
+
 .ai-usage-banner {
   display: flex;
   flex-wrap: wrap;

@@ -40,7 +40,7 @@ function handler(name, adapters, componentAst = ast) {
     }).outputText;
     return vm.runInNewContext(code + '\nrun', {
         appMessages: require('../src/i18n/locales/ja.json'),
-        setTool() {}, studyToolForPanel, ...answerView,
+        setTool() {}, studyToolForPanel, ...answerView, createRef: require('react').createRef,
         traceUndo: { busy: false }, deletedStudyNodeIdsRef: { current: new Set() }, handledTracePointerRef: { current: false },
         gradingInFlight: { current: false }, aiUsage: { canRequest: async () => true, record: async () => true, refresh: async () => {} },
         referenceOptions: { enabled: false }, reviewController: { current: null }, setReferenceRequest() {}, AbortController,
@@ -860,6 +860,35 @@ test('PDF breadcrumbs omit the answer shortcut without shifting grading and foll
     assert.deepEqual(visible(0), [0, 2, 3]);
     assert.deepEqual(visible(2, true), [0, 1, 2]);
     assert.deepEqual(visible(3), [0, 1, 2, 3]);
+});
+
+test('breadcrumb buttons show only previews, keep accessible names and use the original panel index', () => {
+    const React = require('react');
+    const panels = [
+        { type: 'pdf' },
+        { type: 'answer', source: 'pdf', thumbnailRef: React.createRef() },
+        { type: 'grading', result: { problems: [] } },
+        { type: 'answer', source: 'grading', thumbnailRef: React.createRef() },
+        { type: 'grading', result: { pageType: 'follow-up-question', problems: [] } },
+    ];
+    const clicks = [];
+    const visibleBreadcrumbPanels = panels.map((panel, index) => ({ panel, index }));
+    const crumbs = handler('breadcrumbs', {
+        React, visibleBreadcrumbPanels, activePanelIndex: 3, pdfRecord: {},
+        BookCoverThumbnail: 'cover', ResultThumbnail: 'result', isGrading: false,
+        getPanelLabel: handler('getPanelLabel', { appT: key => key }),
+        navigateToPanel: index => clicks.push(index),
+    });
+    assert.deepEqual(crumbs.map(item => item.content.props['aria-label']),
+        ['references.pdf', 'panel.answer', 'panel.grading', 'panel.question', 'panel.questionAnswer']);
+    const previews = crumbs.flatMap(item => React.Children.toArray(item.content.props.children));
+    assert.deepEqual(previews.map(node => node.type), ['cover', 'canvas', 'result', 'canvas', 'result']);
+    assert.equal(previews[1].ref, panels[1].thumbnailRef);
+    assert.equal(previews[3].ref, panels[3].thumbnailRef);
+    assert.equal(crumbs[3].isCurrent, true);
+    assert.equal(crumbs[3].content.props.disabled, true);
+    crumbs[4].onClick();
+    assert.deepEqual(clicks, [4]);
 });
 
 test('PDF access keeps original pages for grading and questions, and records one use per completed answer', async () => {

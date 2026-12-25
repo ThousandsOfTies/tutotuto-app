@@ -31,6 +31,37 @@ test('Retina drawing coordinates follow the paper rather than its doubled backin
   assert.equal(point.y, 300)
 })
 
+test('preview crops blank margins but keeps handwriting and vertical text outside the question', () => {
+  const bounds = handler('thumbnailBounds', {})
+  const question = { x: 200, y: 50, width: 600, height: 300 }
+  const strokes = [{ points: [[100, 400], [300, 500]], width: 10 }, { eraser: true, points: [[0, 0]], width: 50 }]
+  const text = { x: 810, y: 400, text: '問題\n解答', direction: 'vertical-rl', fontSize: 20 }
+  assert.deepEqual({ ...bounds(question, [], []) }, { left: 200, top: 50, width: 600, height: 300 })
+  assert.deepEqual({ ...bounds(question, strokes, [text]) }, { left: 95, top: 50, width: 767, height: 455 })
+})
+
+test('toolbar preview composites ink and text without exporting an image', () => {
+  const calls = []
+  const ctx = {
+    fillRect() {}, save() {}, restore() {},
+    translate: (...args) => calls.push(args), scale: (...args) => calls.push(args),
+    drawImage: (...args) => calls.push(args),
+  }
+  const bg = {}, ink = {}, text = { text: 'answer' }
+  const thumbnailRef = { current: { width: 144, height: 102, getContext: () => ctx } }
+  const paint = handler('paintThumbnail', {
+    thumbnailRef, bgCanvasRef: { current: bg }, drawCanvasRef: { current: ink },
+    thumbnailBounds: () => ({ left: 30, top: 10, width: 660, height: 300 }),
+    questionLayoutRef: { current: {} }, strokesRef: { current: [] }, textAnnotationsRef: { current: [text] },
+    getCanvasLogicalSize: () => ({ width: 720, height: 1020 }),
+    drawAnswerText: (target, value) => calls.push([target, value]),
+  })
+  paint()
+  thumbnailRef.current = null
+  paint()
+  assert.deepEqual(calls, [[0, 19], [0.2, 0.2], [bg, 0, 0, 720, 1020], [ink, 0, 0, 720, 1020], [ctx, text]])
+})
+
 test('higher display resolution does not enlarge the image sent for evaluation', async () => {
   const bgCanvas = { width: 2400, height: 1698 }, drawCanvas = { width: 2400, height: 1698 }
   const calls = []

@@ -1,7 +1,7 @@
 import { useAnswerResize } from '@home-teacher/common/hooks/useAnswerResize'
 import { useAnswerViewport } from '@home-teacher/common/hooks/useAnswerViewport'
 import { viewportCursorPosition, touchPair, useStrokeInput, drawStationaryStroke, resizeCanvasForDisplay, getCanvasLogicalSize } from '@thousands-of-ties/drawing-common'
-import { useRef, useState, useEffect, forwardRef, useImperativeHandle } from 'react'
+import { useRef, useState, useEffect, forwardRef, useImperativeHandle, type RefObject } from 'react'
 import { ICON_SVG } from '../../constants/icons'
 import type { PDFStudyAnswerState } from '@home-teacher/common/utils/indexedDB'
 import { CanvasUndoHistory, doPathsIntersect, isScratchPattern, type DrawingPath } from '@thousands-of-ties/drawing-common'
@@ -17,6 +17,7 @@ export interface AnswerPanelHandle {
 }
 
 interface AnswerPanelProps {
+  thumbnailRef: RefObject<HTMLCanvasElement>
   questionImage: string | null
   initialAnswerState?: PDFStudyAnswerState
   onAnswerStateChange?: (state: PDFStudyAnswerState) => void
@@ -33,6 +34,33 @@ interface AnswerPanelProps {
 
 type AnswerText = PDFStudyAnswerState['texts'][number]
 type AnswerStroke = PDFStudyAnswerState['strokes'][number]
+
+// Exclude unused paper while keeping annotations beyond the original crop in view.
+const thumbnailBounds = (question: NonNullable<PDFStudyAnswerState['questionLayout']>,
+  strokes: AnswerStroke[], texts: AnswerText[]) => {
+  let left = question.x, top = question.y
+  let right = left + question.width, bottom = top + question.height
+  const include = (x: number, y: number, width: number, height: number) => {
+    left = Math.min(left, x)
+    top = Math.min(top, y)
+    right = Math.max(right, x + width)
+    bottom = Math.max(bottom, y + height)
+  }
+  for (const stroke of strokes) {
+    if (stroke.eraser) continue
+    const radius = stroke.width / 2
+    for (const [x, y] of stroke.points) include(x - radius, y - radius, stroke.width, stroke.width)
+  }
+  for (const annotation of texts) {
+    const lines = annotation.text.split('\n')
+    const length = lines.reduce((max, line) => Math.max(max, line.length), 0)
+    const step = annotation.fontSize * 1.3
+    const horizontal = annotation.direction === 'horizontal'
+    include(annotation.x, annotation.y, (horizontal ? length : lines.length) * step,
+      (horizontal ? lines.length : length) * step)
+  }
+  return { left, top, width: right - left, height: bottom - top }
+}
 
 const toDrawingPath = (stroke: AnswerStroke): DrawingPath => ({
   points: stroke.points.map(([x, y]) => ({ x, y })),
@@ -94,6 +122,7 @@ const MIN_WRITING_HEIGHT = 420
 const PAPER_ASPECT_RATIO = 297 / 210  // A4 long side / short side
 
 const AnswerPanel = forwardRef<AnswerPanelHandle, AnswerPanelProps>(({
+  thumbnailRef,
   questionImage,
   initialAnswerState,
   onAnswerStateChange,
@@ -257,6 +286,38 @@ const AnswerPanel = forwardRef<AnswerPanelHandle, AnswerPanelProps>(({
     onCanUndoChange?.(false)
   }
 
+  // Paint directly into the small toolbar canvas, without encoding a submission image.
+  const paintThumbnail = () => {
+    const target = thumbnailRef.current
+    const bg = bgCanvasRef.current
+    const ink = drawCanvasRef.current
+    const ctx = target?.getContext('2d')
+    if (!target || !bg || !ink || !ctx || !questionLayoutRef.current) return
+    const { width, height } = getCanvasLogicalSize(bg)
+    const bounds = thumbnailBounds(questionLayoutRef.current, strokesRef.current, textAnnotationsRef.current)
+    const scale = Math.min((target.width - 12) / bounds.width, (target.height - 12) / bounds.height)
+    ctx.save()
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, target.width, target.height)
+    ctx.translate((target.width - bounds.width * scale) / 2 - bounds.left * scale,
+      (target.height - bounds.height * scale) / 2 - bounds.top * scale)
+    ctx.scale(scale, scale)
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(bg, 0, 0, width, height)
+    ctx.drawImage(ink, 0, 0, width, height)
+    textAnnotationsRef.current.forEach(annotation => drawAnswerText(ctx, annotation))
+    ctx.restore()
+  }
+
+  // A breadcrumb can disappear on the PDF or at a fork while its sheet stays mounted.
+  const previousThumbnail = useRef<HTMLCanvasElement | null>(null)
+  useEffect(() => {
+    if (previousThumbnail.current !== thumbnailRef.current) {
+      previousThumbnail.current = thumbnailRef.current
+      paintThumbnail()
+    }
+  })
+
   // Load image and init canvas when questionImage changes
   useEffect(() => {
     if (!questionImage) return
@@ -265,6 +326,7 @@ const AnswerPanel = forwardRef<AnswerPanelHandle, AnswerPanelProps>(({
     img.onload = () => {
       if (cancelled) return
       initCanvas(img)
+      paintThumbnail()
       // Reset zoom/pan on new image
       const container = containerRef.current
       const style = container ? getComputedStyle(container) : null
@@ -301,6 +363,7 @@ const AnswerPanel = forwardRef<AnswerPanelHandle, AnswerPanelProps>(({
   const publishAnswerState = () => {
     const state = getAnswerState()
     if (state) onAnswerStateChange?.(state)
+    paintThumbnail()
   }
 
   const updateTextAnnotations = (next: AnswerText[]) => {

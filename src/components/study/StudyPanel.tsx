@@ -12,7 +12,7 @@ import appMessages from '../../i18n/locales/ja.json'
 import { localizeAppError } from '../../i18n/errorMessages'
 import { useAppTranslation } from '../../i18n'
 
-import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
+import { createRef, useEffect, useRef, useState, useCallback, useMemo, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DEFAULT_MODEL_ID } from '@home-teacher/common/constants/grading'
 import { type GradeResponse, GradingResponseResult, getAvailableModels, gradeWork, askQuestion, ModelInfo } from '@home-teacher/common/services/api'
@@ -25,6 +25,7 @@ import { getAllSNSLinks, SNSLinkRecord, PDFFileRecord, saveGradingHistory, gener
 import { DrawingPath } from '@thousands-of-ties/drawing-common'
 import { PDFPane, PDFPaneHandle } from '@home-teacher/common/components/study/PDFPane'
 import { BookCoverThumbnail } from '../book/BookCoverThumbnail'
+import { ResultThumbnail } from './ResultThumbnail'
 import { ReviewAccess } from './ReviewAccess'
 import { reviewPdf } from '../../book/reviewPdf'
 import type { ReferenceOptions, ReferenceUse } from '../../book/review'
@@ -90,6 +91,7 @@ const getGradingCaptureGeometry = (
 
 type AnswerData = {
   type: 'answer'
+  thumbnailRef: RefObject<HTMLCanvasElement>
   layout: AnswerLayout
   questionImage: string
   sourcePageNumbers: number[]
@@ -371,6 +373,7 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
       visited.add(child.id)
       panels.push({
         type: 'answer',
+        thumbnailRef: createRef<HTMLCanvasElement>(),
         questionImage: await loadFollowUpQuestionImage(trace.id, child.id),
         layout: 'B',
         region: child.region,
@@ -403,6 +406,7 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
       const paperOrientation = await getPDFPageOrientation(trace.sourcePageNumbers[0])
       const answerPanel: PanelData = {
         type: 'answer',
+        thumbnailRef: createRef<HTMLCanvasElement>(),
         questionImage: await recreateQuestionImage(trace.regions, trace.captureLayout),
         source: 'pdf',
         layout: 'B',
@@ -563,6 +567,7 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
         setStudyTraces(previous => [...previous, trace])
         pushPanel({
           type: 'answer', source: 'pdf', layout: 'B', reference, questionImage: capturedImage.image,
+          thumbnailRef: createRef<HTMLCanvasElement>(),
           sourcePageNumbers: capturedImage.sourcePageNumbers, paperOrientation: capturedImage.paperOrientation,
           traceId: trace.id, nodeId: trace.id,
         })
@@ -674,6 +679,7 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
       }
       pushPanel({
         type: 'answer', layout: 'B', region: geometry.region, questionImage: capturedImage,
+        thumbnailRef: createRef<HTMLCanvasElement>(),
         sourcePageNumbers: sourcePanel.sourcePageNumbers,
         paperOrientation: sourcePanel.paperOrientation ?? await getPDFPageOrientation(sourcePanel.sourcePageNumbers[0]),
         source: 'grading', traceId: sourcePanel.traceId, nodeId,
@@ -1089,6 +1095,23 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
     return [{ panel, index }]
   })
 
+  const breadcrumbs = visibleBreadcrumbPanels.map(({ panel, index }) => {
+    const isCurrent = index === activePanelIndex
+    const label = getPanelLabel(panel)
+    return {
+      label, isCurrent,
+      onClick: () => { if (!isGrading && !traceUndo.busy) navigateToPanel(index) },
+      content: (
+        <button type="button" className="tuto-panel-preview" aria-label={label}
+          disabled={isCurrent || isGrading || traceUndo.busy}>
+          {panel.type === 'pdf' && <BookCoverThumbnail record={pdfRecord} size="toolbar" />}
+          {panel.type === 'answer' && <canvas ref={panel.thumbnailRef} width={144} height={102} />}
+          {panel.type === 'grading' && <ResultThumbnail result={panel.result} />}
+        </button>
+      ),
+    }
+  })
+
   const renderGradingStudyMarkers = (panel: Extract<PanelData, { type: 'grading' }>, viewportRef: React.RefObject<HTMLDivElement>) => {
     if (!panel.traceId) return null
     const trace = studyTraces.find(item => item.id === panel.traceId)
@@ -1237,6 +1260,7 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
     const sheet = (
       <AnswerPanel
         ref={index === activePanelIndex ? answerPanelRef : undefined}
+        thumbnailRef={panel.thumbnailRef}
         questionImage={panel.questionImage}
         initialAnswerState={panel.answerState}
         onAnswerStateChange={panel.traceId ? state => saveStudyAnswer(panel.traceId!, panel.nodeId, state) : undefined}
@@ -1572,17 +1596,7 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
             activeTab,
             toggleActiveTab,
           }}
-          breadcrumbs={visibleBreadcrumbPanels.map(({ panel, index }) => ({
-            label: activePanel?.type === 'pdf' && panel.type === 'answer'
-              ? appT('references.returnQuestion')
-              : getPanelLabel(panel),
-            content: panel.type === 'pdf' ? <>
-              <BookCoverThumbnail record={pdfRecord} size="toolbar" />
-              {activePanelIndex > 0 && <span>{appT(isOnAnswerPanel ? 'references.view' : 'references.viewPdf')}</span>}
-            </> : undefined,
-            onClick: () => { if (!isGrading && !traceUndo.busy) navigateToPanel(index) },
-            isCurrent: index === activePanelIndex
-          }))}
+          breadcrumbs={breadcrumbs}
           isSelectionMode={isSelectionMode || isGradingCaptureMode}
           isGrading={isGrading}
           referenceControl={(activePanel?.type === 'pdf' || isOnAnswerPanel) &&
@@ -1631,7 +1645,7 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
                 position: 'absolute',
                 top: 0, left: 0, width: '100%', height: '100%',
                 transform: `translateX(${(i - activePanelIndex) * 100}%)`,
-                transition: 'transform 0.35s cubic-bezier(0.4, 0, 0.2, 1)',
+                transition: 'transform 0.14s ease-out',
                 overflow: 'hidden'
               }}
             >
