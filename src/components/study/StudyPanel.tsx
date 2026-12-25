@@ -14,8 +14,8 @@ import { useAppTranslation } from '../../i18n'
 
 import { createRef, useEffect, useRef, useState, useCallback, useMemo, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import { DEFAULT_MODEL_ID } from '@home-teacher/common/constants/grading'
-import { type GradeResponse, GradingResponseResult, getAvailableModels, gradeWork, askQuestion, ModelInfo } from '@home-teacher/common/services/api'
+import { reviewModels } from './reviewModels'
+import { type GradeResponse, GradingResponseResult, gradeWork, askQuestion } from '@home-teacher/common/services/api'
 import GradingResult from './GradingResult'
 import AnswerPanel, { AnswerPanelHandle } from './AnswerPanel'
 import { AnswerWorkspace, PDFReference } from '@home-teacher/common/components/study/AnswerWorkspace'
@@ -155,22 +155,7 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
   const [gradingError, setGradingError] = useState<string | null>(null)
 
   // AI Model State
-  const [selectedModel, setSelectedModel] = useState<string>('default')
-  const [availableModels, setAvailableModels] = useState<ModelInfo[]>([])
-  const [defaultModelName, setDefaultModelName] = useState<string>(DEFAULT_MODEL_ID)
-
-  useEffect(() => {
-    getAvailableModels()
-      .then(response => {
-        if (response.models) {
-          setAvailableModels(response.models.filter(m => m.id !== 'default' && m.id !== response.default))
-        }
-        if (response.default) {
-          setDefaultModelName(response.default)
-        }
-      })
-      .catch(err => console.error('Failed to load models:', err))
-  }, [])
+  const [selectedModel, setSelectedModel] = useState<string>(reviewModels[0].id)
 
   // Selection State
   const selection = useRectangleSelection(containerRef)
@@ -802,19 +787,18 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
       // Check before sending; only a successful AI response consumes usage.
       if (!await aiUsage.canRequest()) throw new Error(appMessages.errors.aiMonthlyLimit)
       const startTime = Date.now()
-      const model = selectedModel !== 'default' ? selectedModel : undefined
       const parentResult = isFollowUpQuestion && parentPanel.type === 'grading' ? parentPanel.result : undefined
       let response: GradeResponse & { references?: ReferenceUse[] }
       if (referenceOptions.enabled) {
         if (!pdfDoc) throw new Error(appMessages.errors.pdfOpen)
         const controller = new AbortController()
         reviewController.current = controller
-        response = await reviewPdf({ croppedImageData, model, language: i18n.language, parentResult },
+        response = await reviewPdf({ croppedImageData, model: selectedModel, language: i18n.language, parentResult },
           pdfId, pdfDoc, sourcePageNumbers, referenceOptions, setReferenceRequest, controller.signal)
       } else {
         response = parentResult
-          ? await askQuestion(croppedImageData, parentResult, model, i18n.language)
-          : await gradeWork(croppedImageData, model, i18n.language)
+          ? await askQuestion(croppedImageData, parentResult, selectedModel, i18n.language)
+          : await gradeWork(croppedImageData, selectedModel, i18n.language)
       }
       const endTime = Date.now()
       const clientResponseTimeSeconds = parseFloat(((endTime - startTime) / 1000).toFixed(1))
@@ -1624,8 +1608,7 @@ const StudyPanel = ({ pdfRecord, pdfId, onBack, onOpenSettings }: StudyPanelProp
           submissionKind={isOnAnswerPanel && activePanel.source === 'grading' ? 'ask' : 'grade'}
           selectedModel={selectedModel}
           setSelectedModel={setSelectedModel}
-          availableModels={availableModels}
-          defaultModelName={defaultModelName}
+          availableModels={reviewModels}
         />
 
         <div className={`ai-usage-banner${aiUsage.usage?.remaining === 0 || aiUsage.unavailable ? ' ai-usage-unavailable' : ''}`} role="status">

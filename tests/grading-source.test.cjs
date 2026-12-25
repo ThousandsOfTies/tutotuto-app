@@ -815,9 +815,15 @@ test('grading and follow-ups count only successful responses, and retain answers
             activePanelIndex: followUp ? 1 : 0,
             compressImageDataUrl: async value => value,
             Image: class { width = 100; height = 100; set src(_) { queueMicrotask(() => this.onload()); } },
-            selectedModel: 'default', i18n: { language: 'ja' },
-            gradeWork: async () => request('grade'),
-            askQuestion: async () => request('ask'),
+            selectedModel: 'gemini-helium', i18n: { language: 'ja' },
+            gradeWork: async (_, model) => {
+                assert.equal(model, 'gemini-helium');
+                return request('grade');
+            },
+            askQuestion: async (_, context, model) => {
+                assert.equal(model, 'gemini-helium');
+                return request('ask');
+            },
             pushPanel: value => panels.push(value),
             console: { error() {} },
         });

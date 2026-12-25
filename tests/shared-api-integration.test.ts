@@ -7,6 +7,8 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import * as browser from '../shared/bookAgentProtocol.ts'
 import * as api from '../../home-teacher-api/contracts/bookAgentProtocol.ts'
+import { reviewModels } from '../src/components/study/reviewModels.ts'
+import { resolveReviewModel } from '../../home-teacher-api/contracts/reviewProtocol.ts'
 
 const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const manifest = JSON.parse(readFileSync(path.join(appRoot, 'package.json'), 'utf8'))
@@ -29,6 +31,16 @@ test('browser and server share the exact same protocol limits and validators', (
   assert.equal(browser.BOOK_AGENT_LIMITS, api.BOOK_AGENT_LIMITS)
   assert.equal(browser.isBookContextRequest, api.isBookContextRequest)
   assert.equal(browser.BOOK_AGENT_LIMITS.rounds, 2)
+})
+
+test('the grading and follow-up menu shows only the three supported models in order', () => {
+  assert.deepEqual(reviewModels, [
+    { id: 'gemini-3.8-flash', name: 'gemini-3.8-flash' },
+    { id: 'gemini-helium', name: 'Gemini Helium' },
+    { id: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen' },
+  ])
+  for (const { id } of reviewModels) assert.equal(resolveReviewModel(id, 'gemini-2.5-pro'), id)
+  assert.equal(resolveReviewModel(undefined, 'gemini-2.5-pro'), reviewModels[0].id)
 })
 
 test('app commands launch the sibling API from any working directory and pass legacy settings only in development', t => {

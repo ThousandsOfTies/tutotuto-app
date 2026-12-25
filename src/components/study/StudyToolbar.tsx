@@ -50,7 +50,6 @@ interface StudyToolbarProps {
     selectedModel?: string;
     setSelectedModel?: (model: string) => void;
     availableModels?: Array<{ id: string; name: string; description?: string }>;
-    defaultModelName?: string;
 }
 
 export const StudyToolbar: React.FC<StudyToolbarProps> = ({
@@ -82,7 +81,6 @@ export const StudyToolbar: React.FC<StudyToolbarProps> = ({
     selectedModel,
     setSelectedModel,
     availableModels,
-    defaultModelName,
 }) => {
     const { t } = useTranslation();
     const { t: appT } = useAppTranslation()
@@ -199,7 +197,6 @@ export const StudyToolbar: React.FC<StudyToolbarProps> = ({
                                 value={selectedModel}
                                 onChange={(e) => setSelectedModel(e.target.value)}
                             >
-                                <option value="default">{defaultModelName}</option>
                                 {availableModels.map(m => (
                                     <option key={m.id} value={m.id}>{m.name}</option>
                                 ))}
