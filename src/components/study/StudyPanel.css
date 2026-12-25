@@ -18,6 +18,12 @@
   overflow: hidden;
 }
 
+.pdf-viewer .study-toolbar-navigation {
+  background: transparent;
+  border: 1px solid #bdbdbd;
+  padding: 0 5px;
+}
+
 .tuto-panel-preview {
   display: inline-grid;
   place-items: center;
@@ -31,7 +37,7 @@
 }
 
 .tuto-panel-preview:disabled { cursor: default; opacity: 1; }
-.tuto-panel-preview:enabled:hover { outline: 2px solid white; }
+.tuto-panel-preview:where(:enabled:hover) { outline: 2px solid #bdbdbd; }
 [aria-current="page"] > .tuto-panel-preview { outline: 2px solid #16834a; }
 .tuto-panel-preview:focus-visible { outline: 2px solid #075bd8; }
 
@@ -41,6 +47,8 @@
   width: 48px;
   height: 34px;
   border-radius: 4px;
+  outline: 1px solid #ddd;
+  outline-offset: -1px;
   overflow: hidden;
 }
 
